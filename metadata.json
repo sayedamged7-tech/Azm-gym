@@ -1,0 +1,6 @@
+{
+  "name": "توصيل ميت غراب 3D",
+  "description": "لعبة ثلاثية الأبعاد لتوصيل الطلبات بالموتوسيكل أو التوك توك داخل شوارع قرية ميت غراب مع خرائط ومعالم حقيقية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
