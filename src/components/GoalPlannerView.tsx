@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, Crown, Play, Plus, Trash2 } from 'lucide-react';
 import {
   ACTIVITY_OPTIONS,
   FITNESS_IMAGES,
@@ -17,20 +17,26 @@ interface GoalPlannerViewProps {
   profile: UserProfile;
   plan: CalculatedPlan;
   weightLog: WeightEntry[];
+  todayWorkoutTitle: string;
+  gymTime: string;
   onChangeProfile: (patch: Partial<UserProfile>) => void;
   onAddWeight: (entry: WeightEntry) => void;
   onDeleteWeight: (id: string) => void;
   onGoToSection: (tab: 'nutrition' | 'workout' | 'creatine') => void;
+  onTriggerArrival: () => void;
 }
 
 export function GoalPlannerView({
   profile,
   plan,
   weightLog,
+  todayWorkoutTitle,
+  gymTime,
   onChangeProfile,
   onAddWeight,
   onDeleteWeight,
   onGoToSection,
+  onTriggerArrival,
 }: GoalPlannerViewProps) {
   const [newWeight, setNewWeight] = useState(String(profile.currentWeightKg));
 
@@ -90,17 +96,25 @@ export function GoalPlannerView({
           <div className="mt-7 flex flex-wrap gap-3">
             <button
               type="button"
-              onClick={() => onGoToSection('nutrition')}
-              className="rounded-lg bg-[#D4F542] px-5 py-2.5 text-sm font-bold text-[#0D100F] transition-colors hover:bg-[#C3E530]"
+              onClick={() => onGoToSection('workout')}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#D4F542] px-5 py-2.5 text-sm font-extrabold text-[#0D100F] transition-colors hover:bg-[#C3E530]"
             >
-              عرض النظام الغذائي
+              <Crown className="h-4 w-4" />
+              خطة التمرين VIP والمؤقت
+            </button>
+            <button
+              type="button"
+              onClick={() => onGoToSection('nutrition')}
+              className="rounded-lg border border-[#2B352F] bg-[#151A17] px-5 py-2.5 text-sm font-semibold text-[#F5F6F2] transition-colors hover:border-[#D4F542]"
+            >
+              النظام الغذائي المصري
             </button>
             <button
               type="button"
               onClick={() => onGoToSection('creatine')}
-              className="rounded-lg border border-[#2B352F] bg-[#151A17] px-5 py-2.5 text-sm font-semibold text-[#F5F6F2] transition-colors hover:border-[#415147]"
+              className="rounded-lg border border-[#2B352F] bg-[#151A17] px-4 py-2.5 text-sm font-semibold text-[#A3ADA6] transition-colors hover:border-[#415147] hover:text-white"
             >
-              حاسبة الكرياتين
+              الكرياتين
             </button>
           </div>
         </div>
@@ -129,6 +143,41 @@ export function GoalPlannerView({
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Direct VIP Workout & Daily Gym Reminder Strip */}
+      <section className="flex flex-col gap-4 rounded-2xl border border-[#D4F542]/40 bg-[#151C14] p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#D4F542]">
+            <Crown className="h-3.5 w-3.5" />
+            جاهز في قسم «خطة التمرين» — تذكيرك اليومي الساعة {gymTime}
+          </p>
+          <p className="text-base font-extrabold text-[#F5F6F2]">
+            تمرينة النهارده التلقائية: {todayWorkoutTitle}
+          </p>
+          <p className="text-xs text-[#A9B7AE]">
+            بالمؤقت، وعبارات تحفيزية بين كل تمرين وتمرين، ورسالة «وصلت الجيم؟» عند الوصول.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onGoToSection('workout')}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#D4F542] px-5 py-2.5 text-xs font-extrabold text-[#0D100F] transition-colors hover:bg-[#C3E530]"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            افتح التمارين والإشعارات
+          </button>
+          <button
+            type="button"
+            onClick={onTriggerArrival}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4F542]/50 bg-[#0D100F] px-4 py-2.5 text-xs font-bold text-[#D4F542] transition-colors hover:bg-[#1B2415]"
+          >
+            <CheckCircle2 className="h-4 w-4" />
+            جرّب رسالة «وصلت الجيم»
+          </button>
         </div>
       </section>
 

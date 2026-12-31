@@ -6,17 +6,24 @@ import { OfflineNotice, PWAInstallButton } from './components/PWAInstallButton';
 import { PricingPlansView } from './components/PricingPlansView';
 import { QuranRecitationsView } from './components/QuranRecitationsView';
 import { WorkoutSplitView } from './components/WorkoutSplitView';
+import { GymReminderModal } from './components/GymReminderModal';
 import {
+  buildWorkoutSplit,
   calculatePlan,
   DEFAULT_PROFILE,
+  DEFAULT_REMINDER_SETTINGS,
+  DEFAULT_WORKOUT_STATS,
   defaultHabits,
+  GOAL_OPTIONS,
   SEED_WEIGHT_LOG,
   STORAGE_KEYS,
   todayIso,
   type DailyHabits,
+  type GymReminderSettings,
   type MealSlotKey,
   type UserProfile,
   type WeightEntry,
+  type WorkoutStats,
 } from './data/fitness';
 import {
   ACTIVE_PLAN_KEY,
@@ -55,6 +62,14 @@ export default function App() {
   const [subRequests, setSubRequests] = useState<SubscriptionRequest[]>(() =>
     readStored<SubscriptionRequest[]>(SUB_REQUESTS_KEY, [])
   );
+  const [reminderSettings, setReminderSettings] = useState<GymReminderSettings>(() =>
+    readStored<GymReminderSettings>(STORAGE_KEYS.reminder, DEFAULT_REMINDER_SETTINGS)
+  );
+  const [workoutStats, setWorkoutStats] = useState<WorkoutStats>(() =>
+    readStored<WorkoutStats>(STORAGE_KEYS.workoutStats, DEFAULT_WORKOUT_STATS)
+  );
+  const [forceOpenArrival, setForceOpenArrival] = useState(false);
+  const [autoStartVip, setAutoStartVip] = useState(false);
 
   useEffect(() => {
     try {
@@ -96,7 +111,52 @@ export default function App() {
     }
   }, [habits]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.reminder, JSON.stringify(reminderSettings));
+    } catch {
+      // Ignore
+    }
+  }, [reminderSettings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.workoutStats, JSON.stringify(workoutStats));
+    } catch {
+      // Ignore
+    }
+  }, [workoutStats]);
+
   const plan = useMemo(() => calculatePlan(profile), [profile]);
+  const todayWorkout = useMemo(() => {
+    const split = buildWorkoutSplit(profile.daysPerWeek, profile.goal);
+    const dayIdx = new Date().getDay() % split.length;
+    return split[dayIdx];
+  }, [profile.daysPerWeek, profile.goal]);
+  const goalLabel = GOAL_OPTIONS.find((g) => g.key === profile.goal)?.label ?? '';
+
+  const handleUpdateReminder = (patch: Partial<GymReminderSettings>) => {
+    setReminderSettings((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleCompleteSession = (durationMinutes: number) => {
+    const today = todayIso();
+    setWorkoutStats((prev) => {
+      const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      const nextStreak =
+        prev.lastCompletedDate === today
+          ? prev.streakDays
+          : prev.lastCompletedDate === yesterday
+            ? prev.streakDays + 1
+            : 1;
+      return {
+        totalSessions: prev.totalSessions + 1,
+        totalMinutes: prev.totalMinutes + Math.max(1, durationMinutes),
+        streakDays: nextStreak,
+        lastCompletedDate: today,
+      };
+    });
+  };
 
   const handleChangeProfile = (patch: Partial<UserProfile>) => {
     setProfile((prev) => ({ ...prev, ...patch }));
@@ -225,10 +285,13 @@ export default function App() {
             profile={profile}
             plan={plan}
             weightLog={weightLog}
+            todayWorkoutTitle={todayWorkout.title}
+            gymTime={reminderSettings.gymTime}
             onChangeProfile={handleChangeProfile}
             onAddWeight={handleAddWeight}
             onDeleteWeight={handleDeleteWeight}
             onGoToSection={setTab}
+            onTriggerArrival={() => setForceOpenArrival(true)}
           />
         )}
 
@@ -244,8 +307,16 @@ export default function App() {
           <WorkoutSplitView
             profile={profile}
             habits={habits}
+            reminderSettings={reminderSettings}
+            workoutStats={workoutStats}
+            autoStartVip={autoStartVip}
+            onClearAutoStartVip={() => setAutoStartVip(false)}
             onChangeDays={(days) => handleChangeProfile({ daysPerWeek: days })}
             onToggleExercise={handleToggleExercise}
+            onUpdateReminder={handleUpdateReminder}
+            onCompleteSession={handleCompleteSession}
+            onTriggerArrivalTest={() => setForceOpenArrival(true)}
+            onGoToGoal={() => setTab('goal')}
           />
         )}
 
@@ -293,6 +364,19 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      <GymReminderModal
+        settings={reminderSettings}
+        todayWorkout={todayWorkout}
+        goalLabel={goalLabel}
+        forceOpenArrival={forceOpenArrival}
+        onClearForceArrival={() => setForceOpenArrival(false)}
+        onUpdateSettings={handleUpdateReminder}
+        onConfirmArrivedAndStart={() => {
+          setTab('workout');
+          setAutoStartVip(true);
+        }}
+      />
 
       <OfflineNotice />
     </div>
