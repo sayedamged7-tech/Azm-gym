@@ -1,0 +1,241 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Reusable Hardened Primitives ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateId(id) {
+      return id is string
+        && id.size() == 10
+        && id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidReminderSettings(r) {
+      return r is map
+        && r.keys().hasAll([
+          'enabled', 'gymTime', 'leadMinutes', 'activeDays',
+          'soundEnabled', 'lastPreNotifiedDate', 'lastArrivalShownDate',
+          'lastCheckedInDate', 'snoozeUntilMs'
+        ])
+        && r.keys().hasOnly([
+          'enabled', 'gymTime', 'leadMinutes', 'activeDays',
+          'soundEnabled', 'lastPreNotifiedDate', 'lastArrivalShownDate',
+          'lastCheckedInDate', 'snoozeUntilMs'
+        ])
+        && r.enabled is bool
+        && r.gymTime is string && r.gymTime.size() == 5 && r.gymTime.matches('^[0-2][0-9]:[0-5][0-9]$')
+        && r.leadMinutes is number && r.leadMinutes in [15, 30, 45, 60]
+        && r.activeDays is list && r.activeDays.size() <= 7
+        && (r.activeDays.size() == 0 || (r.activeDays[0] is number && r.activeDays[0] >= 0 && r.activeDays[0] <= 6))
+        && r.soundEnabled is bool
+        && r.lastPreNotifiedDate is string && r.lastPreNotifiedDate.size() <= 10
+        && r.lastArrivalShownDate is string && r.lastArrivalShownDate.size() <= 10
+        && r.lastCheckedInDate is string && r.lastCheckedInDate.size() <= 10
+        && (r.snoozeUntilMs == null || r.snoozeUntilMs is number);
+    }
+
+    function isValidWorkoutStats(s) {
+      return s is map
+        && s.keys().hasAll(['totalSessions', 'totalMinutes', 'streakDays', 'lastCompletedDate'])
+        && s.keys().hasOnly(['totalSessions', 'totalMinutes', 'streakDays', 'lastCompletedDate'])
+        && s.totalSessions is number && s.totalSessions >= 0 && s.totalSessions <= 100000
+        && s.totalMinutes is number && s.totalMinutes >= 0 && s.totalMinutes <= 5000000
+        && s.streakDays is number && s.streakDays >= 0 && s.streakDays <= 10000
+        && (s.lastCompletedDate == null || (s.lastCompletedDate is string && s.lastCompletedDate.size() == 10));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'email', 'name', 'gender', 'age', 'heightCm',
+          'currentWeightKg', 'targetWeightKg', 'activity', 'goal',
+          'daysPerWeek', 'useCreatine', 'creatineMode', 'onboardingComplete',
+          'reminderSettings', 'workoutStats', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'email', 'name', 'gender', 'age', 'heightCm',
+          'currentWeightKg', 'targetWeightKg', 'activity', 'goal',
+          'daysPerWeek', 'useCreatine', 'creatineMode', 'onboardingComplete',
+          'reminderSettings', 'workoutStats', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.gender in ['male', 'female']
+        && data.age is number && data.age >= 14 && data.age <= 90
+        && data.heightCm is number && data.heightCm >= 120 && data.heightCm <= 230
+        && data.currentWeightKg is number && data.currentWeightKg >= 35 && data.currentWeightKg <= 250
+        && data.targetWeightKg is number && data.targetWeightKg >= 35 && data.targetWeightKg <= 250
+        && data.activity in ['sedentary', 'light', 'moderate', 'active', 'athlete']
+        && data.goal in ['cut', 'recomp', 'bulk', 'athletic']
+        && data.daysPerWeek is number && data.daysPerWeek in [3, 4, 5, 6]
+        && data.useCreatine is bool
+        && data.creatineMode in ['maintenance', 'loading']
+        && data.onboardingComplete is bool
+        && isValidReminderSettings(data.reminderSettings)
+        && isValidWorkoutStats(data.workoutStats)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWeightEntry(data, userId) {
+      return data.keys().hasAll(['ownerId', 'date', 'weightKg', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'date', 'weightKg', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.date is string && data.date.size() == 10 && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.weightKg is number && data.weightKg >= 35 && data.weightKg <= 250
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMealsDone(m) {
+      return m is map
+        && m.keys().hasAll(['breakfast', 'lunch', 'snack', 'dinner'])
+        && m.keys().hasOnly(['breakfast', 'lunch', 'snack', 'dinner'])
+        && m.breakfast is bool
+        && m.lunch is bool
+        && m.snack is bool
+        && m.dinner is bool;
+    }
+
+    function isValidDailyHabit(data, userId, dateId) {
+      return data.keys().hasAll([
+          'ownerId', 'date', 'waterGlasses', 'creatineTaken',
+          'mealsDone', 'exercisesDoneKeys', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'date', 'waterGlasses', 'creatineTaken',
+          'mealsDone', 'exercisesDoneKeys', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.date is string && data.date == dateId && isValidDateId(data.date)
+        && data.waterGlasses is number && data.waterGlasses >= 0 && data.waterGlasses <= 40
+        && data.creatineTaken is bool
+        && isValidMealsDone(data.mealsDone)
+        && data.exercisesDoneKeys is list && data.exercisesDoneKeys.size() <= 60
+        && (data.exercisesDoneKeys.size() == 0 || (data.exercisesDoneKeys[0] is string && data.exercisesDoneKeys[0].size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- Private User Root Document (PII Isolated) ----------
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if (
+        isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update body measurements / goal / onboarding
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'gender', 'age', 'heightCm', 'currentWeightKg', 'targetWeightKg',
+            'activity', 'goal', 'daysPerWeek', 'useCreatine', 'creatineMode',
+            'onboardingComplete', 'updatedAt'
+          ])
+          // Action: Update daily gym reminder preferences
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'reminderSettings', 'updatedAt'
+          ])
+          // Action: Update VIP workout session stats
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'workoutStats', 'updatedAt'
+          ])
+        )
+      );
+
+      allow delete: if false;
+
+      // ---------- Weight History Subcollection ----------
+      match /weights/{weightId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(weightId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(weightId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidWeightEntry(incoming(), userId)
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(weightId);
+      }
+
+      // ---------- Daily Habits Subcollection ----------
+      match /dailyHabits/{dateId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidDateId(dateId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidDateId(dateId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidDailyHabit(incoming(), userId, dateId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if (
+          isOwner(userId)
+          && isValidId(userId)
+          && isValidDateId(dateId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidDailyHabit(incoming(), userId, dateId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().date == existing().date
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'waterGlasses', 'creatineTaken', 'mealsDone', 'exercisesDoneKeys', 'updatedAt'
+          ])
+        );
+
+        allow delete: if false;
+      }
+    }
+  }
+}

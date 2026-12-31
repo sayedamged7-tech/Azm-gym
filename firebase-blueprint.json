@@ -1,0 +1,193 @@
+{
+  "entities": {
+    "UserProfileDoc": {
+      "title": "UserProfileDoc",
+      "description": "Private user account profile, one-time body measurements, fitness goal, reminder preferences, and VIP workout stats.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the document owner."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Private email address (owner-only PII)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the athlete."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["male", "female"]
+        },
+        "age": {
+          "type": "number"
+        },
+        "heightCm": {
+          "type": "number"
+        },
+        "currentWeightKg": {
+          "type": "number"
+        },
+        "targetWeightKg": {
+          "type": "number"
+        },
+        "activity": {
+          "type": "string",
+          "enum": ["sedentary", "light", "moderate", "active", "athlete"]
+        },
+        "goal": {
+          "type": "string",
+          "enum": ["cut", "recomp", "bulk", "athletic"]
+        },
+        "daysPerWeek": {
+          "type": "number"
+        },
+        "useCreatine": {
+          "type": "boolean"
+        },
+        "creatineMode": {
+          "type": "string",
+          "enum": ["maintenance", "loading"]
+        },
+        "onboardingComplete": {
+          "type": "boolean"
+        },
+        "reminderSettings": {
+          "type": "object",
+          "description": "Daily gym reminder preferences."
+        },
+        "workoutStats": {
+          "type": "object",
+          "description": "VIP workout streak and totals."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "email",
+        "name",
+        "gender",
+        "age",
+        "heightCm",
+        "currentWeightKg",
+        "targetWeightKg",
+        "activity",
+        "goal",
+        "daysPerWeek",
+        "useCreatine",
+        "creatineMode",
+        "onboardingComplete",
+        "reminderSettings",
+        "workoutStats",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WeightEntryDoc": {
+      "title": "WeightEntryDoc",
+      "description": "Single private weight check-in record for a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "weightKg": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "date", "weightKg", "createdAt"]
+    },
+    "DailyHabitDoc": {
+      "title": "DailyHabitDoc",
+      "description": "Per-day nutrition, creatine, water, and exercise completion state for a single user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "waterGlasses": {
+          "type": "number"
+        },
+        "creatineTaken": {
+          "type": "boolean"
+        },
+        "mealsDone": {
+          "type": "object"
+        },
+        "exercisesDoneKeys": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "waterGlasses",
+        "creatineTaken",
+        "mealsDone",
+        "exercisesDoneKeys",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfileDoc" },
+      "description": "Private user profile, body data, onboarding status, reminder preferences, and workout stats."
+    },
+    "/users/{userId}/weights/{weightId}": {
+      "schema": { "$ref": "#/entities/WeightEntryDoc" },
+      "description": "Per-user weight check-in history subcollection."
+    },
+    "/users/{userId}/dailyHabits/{dateId}": {
+      "schema": { "$ref": "#/entities/DailyHabitDoc" },
+      "description": "Per-user daily habits keyed by ISO date YYYY-MM-DD."
+    }
+  }
+}

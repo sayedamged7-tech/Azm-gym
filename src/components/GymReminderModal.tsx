@@ -64,10 +64,8 @@ export function GymReminderModal({
         onUpdateSettings({ lastPreNotifiedDate: iso });
         setPreBannerVisible(true);
         if (settings.soundEnabled) playCoachTone('reminder');
-        void sendBrowserNotification(
-          'عزم VIP — تذكير الجيم',
-          `باقي ${settings.leadMinutes} دقيقة على معاد الجيم (${settings.gymTime}). جهّز المية والكرياتين وتمرينك: ${todayWorkout.title}`
-        );
+        const preText = `تذكير الجيم من عزم VIP: باقي ${settings.leadMinutes} دقيقة على معادك (${settings.gymTime}). جهّز المية والكرياتين وتمرينك: ${todayWorkout.title}`;
+        void sendBrowserNotification('عزم VIP — تذكير الجيم', preText);
       }
 
       // Arrival check-in prompt (when reaching gym time, up to 4 hours after)
