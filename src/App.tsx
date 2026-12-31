@@ -3,6 +3,7 @@ import { CreatineProtocolView } from './components/CreatineProtocolView';
 import { GoalPlannerView } from './components/GoalPlannerView';
 import { NutritionPlanView } from './components/NutritionPlanView';
 import { OfflineNotice, PWAInstallButton } from './components/PWAInstallButton';
+import { PricingPlansView } from './components/PricingPlansView';
 import { QuranRecitationsView } from './components/QuranRecitationsView';
 import { WorkoutSplitView } from './components/WorkoutSplitView';
 import {
@@ -17,8 +18,14 @@ import {
   type UserProfile,
   type WeightEntry,
 } from './data/fitness';
+import {
+  ACTIVE_PLAN_KEY,
+  SUB_REQUESTS_KEY,
+  type PlanId,
+  type SubscriptionRequest,
+} from './data/plans';
 
-type ActiveTab = 'goal' | 'nutrition' | 'workout' | 'creatine' | 'quran';
+type ActiveTab = 'goal' | 'nutrition' | 'workout' | 'creatine' | 'quran' | 'plans';
 
 function readStored<T>(key: string, fallback: T): T {
   try {
@@ -42,6 +49,28 @@ export default function App() {
     const stored = readStored<DailyHabits>(STORAGE_KEYS.habits, defaultHabits());
     return stored.date === todayIso() ? stored : defaultHabits();
   });
+  const [currentPlanId, setCurrentPlanId] = useState<PlanId>(() =>
+    readStored<PlanId>(ACTIVE_PLAN_KEY, 'free')
+  );
+  const [subRequests, setSubRequests] = useState<SubscriptionRequest[]>(() =>
+    readStored<SubscriptionRequest[]>(SUB_REQUESTS_KEY, [])
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ACTIVE_PLAN_KEY, JSON.stringify(currentPlanId));
+    } catch {
+      // Ignore
+    }
+  }, [currentPlanId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SUB_REQUESTS_KEY, JSON.stringify(subRequests));
+    } catch {
+      // Ignore
+    }
+  }, [subRequests]);
 
   useEffect(() => {
     try {
@@ -162,10 +191,10 @@ export default function App() {
           <div className="flex items-center shrink-0">
             <button
               type="button"
-              onClick={() => setTab('creatine')}
+              onClick={() => setTab('plans')}
               className="rounded-lg bg-[#D4F542] px-4 py-2 text-xs font-bold text-[#0D100F] transition-colors hover:bg-[#C3E530] whitespace-nowrap shrink-0"
             >
-              {habits.creatineTaken ? 'كرياتين اليوم ✓' : 'تسجيل الكرياتين'}
+              الباقات
             </button>
           </div>
         </div>
@@ -232,12 +261,33 @@ export default function App() {
         )}
 
         {tab === 'quran' && <QuranRecitationsView />}
+
+        {tab === 'plans' && (
+          <PricingPlansView
+            currentPlanId={currentPlanId}
+            requests={subRequests}
+            onSelectFreePlan={() => {
+              setCurrentPlanId('free');
+              setTab('goal');
+            }}
+            onCreateRequest={(req) => {
+              setSubRequests((prev) => [req, ...prev]);
+            }}
+          />
+        )}
       </main>
 
       <footer className="border-t border-[#232B26] bg-[#0D100F]">
         <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-3 px-4 py-6 text-xs text-[#88938B] sm:flex-row sm:px-6">
           <p>© 2026 عزم · يعمل بالكامل أوفلاين وبياناتك محفوظة على جهازك.</p>
           <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setTab('plans')}
+              className="font-semibold text-[#D4F542] hover:underline whitespace-nowrap"
+            >
+              الباقات والاشتراكات
+            </button>
             <PWAInstallButton />
             <p className="hidden sm:block">الأرقام الحسابية إرشادية للبالغين الأصحاء.</p>
           </div>
