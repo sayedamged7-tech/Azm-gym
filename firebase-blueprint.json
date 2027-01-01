@@ -1,8 +1,8 @@
 {
   "entities": {
-    "UserProfileDoc": {
-      "title": "UserProfileDoc",
-      "description": "Private user account profile, one-time body measurements, fitness goal, reminder preferences, and VIP workout stats.",
+    "StudyUserProfile": {
+      "title": "StudyUserProfile",
+      "description": "Private student profile with preferred explanation level and language style.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -10,7 +10,7 @@
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Firebase Auth UID of the document owner."
+          "description": "Firebase Auth UID of the student."
         },
         "email": {
           "type": "string",
@@ -22,52 +22,97 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 80,
-          "description": "Display name of the athlete."
+          "description": "Student display name."
         },
-        "gender": {
+        "defaultLevel": {
           "type": "string",
-          "enum": ["male", "female"]
+          "enum": ["simple", "highschool", "university", "exam"]
         },
-        "age": {
-          "type": "number"
-        },
-        "heightCm": {
-          "type": "number"
-        },
-        "currentWeightKg": {
-          "type": "number"
-        },
-        "targetWeightKg": {
-          "type": "number"
-        },
-        "activity": {
+        "defaultDialect": {
           "type": "string",
-          "enum": ["sedentary", "light", "moderate", "active", "athlete"]
+          "enum": ["egyptian", "arabic", "examples", "academic"]
         },
-        "goal": {
+        "createdAt": {
           "type": "string",
-          "enum": ["cut", "recomp", "bulk", "athletic"]
+          "format": "date-time"
         },
-        "daysPerWeek": {
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "email", "name", "defaultLevel", "defaultDialect", "createdAt", "updatedAt"]
+    },
+    "StudySessionDoc": {
+      "title": "StudySessionDoc",
+      "description": "Saved PDF or text study session with generated translation, explanation, summary points, and key terms.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "sourceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["pdf", "text", "image"]
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "level": {
+          "type": "string",
+          "enum": ["simple", "highschool", "university", "exam"]
+        },
+        "dialect": {
+          "type": "string",
+          "enum": ["egyptian", "arabic", "examples", "academic"]
+        },
+        "focus": {
+          "type": "string",
+          "enum": ["explain", "translate", "simplify", "formulas"]
+        },
+        "targetLanguage": {
+          "type": "string",
+          "enum": ["ar", "en", "bilingual"]
+        },
+        "fileSizeBytes": {
           "type": "number"
         },
-        "useCreatine": {
-          "type": "boolean"
-        },
-        "creatineMode": {
+        "explanation": {
           "type": "string",
-          "enum": ["maintenance", "loading"]
+          "maxLength": 120000
         },
-        "onboardingComplete": {
-          "type": "boolean"
+        "translation": {
+          "type": "string",
+          "maxLength": 120000
         },
-        "reminderSettings": {
-          "type": "object",
-          "description": "Daily gym reminder preferences."
+        "summaryPoints": {
+          "type": "array"
         },
-        "workoutStats": {
-          "type": "object",
-          "description": "VIP workout streak and totals."
+        "keyTerms": {
+          "type": "array"
+        },
+        "quizCount": {
+          "type": "number"
+        },
+        "bestScorePct": {
+          "type": "number"
+        },
+        "attemptsCount": {
+          "type": "number"
         },
         "createdAt": {
           "type": "string",
@@ -80,28 +125,29 @@
       },
       "required": [
         "ownerId",
-        "email",
-        "name",
-        "gender",
-        "age",
-        "heightCm",
-        "currentWeightKg",
-        "targetWeightKg",
-        "activity",
-        "goal",
-        "daysPerWeek",
-        "useCreatine",
-        "creatineMode",
-        "onboardingComplete",
-        "reminderSettings",
-        "workoutStats",
+        "title",
+        "sourceName",
+        "sourceType",
+        "subject",
+        "level",
+        "dialect",
+        "focus",
+        "targetLanguage",
+        "fileSizeBytes",
+        "explanation",
+        "translation",
+        "summaryPoints",
+        "keyTerms",
+        "quizCount",
+        "bestScorePct",
+        "attemptsCount",
         "createdAt",
         "updatedAt"
       ]
     },
-    "WeightEntryDoc": {
-      "title": "WeightEntryDoc",
-      "description": "Single private weight check-in record for a user.",
+    "StudyQuizDoc": {
+      "title": "StudyQuizDoc",
+      "description": "Generated interactive quiz tied to a study session.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -110,25 +156,63 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "date": {
+        "sessionId": {
           "type": "string",
-          "minLength": 10,
-          "maxLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "weightKg": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["easy", "medium", "hard"]
+        },
+        "questionType": {
+          "type": "string",
+          "enum": ["mixed", "mcq", "truefalse", "short"]
+        },
+        "questions": {
+          "type": "array"
+        },
+        "lastScorePct": {
+          "type": "number"
+        },
+        "lastCorrect": {
+          "type": "number"
+        },
+        "totalQuestions": {
           "type": "number"
         },
         "createdAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
         }
       },
-      "required": ["ownerId", "date", "weightKg", "createdAt"]
+      "required": [
+        "ownerId",
+        "sessionId",
+        "title",
+        "difficulty",
+        "questionType",
+        "questions",
+        "lastScorePct",
+        "lastCorrect",
+        "totalQuestions",
+        "createdAt",
+        "updatedAt"
+      ]
     },
-    "DailyHabitDoc": {
-      "title": "DailyHabitDoc",
-      "description": "Per-day nutrition, creatine, water, and exercise completion state for a single user.",
+    "StudyDeckDoc": {
+      "title": "StudyDeckDoc",
+      "description": "Flashcard deck tied to a study session.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -137,22 +221,16 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "date": {
+        "sessionId": {
           "type": "string",
-          "minLength": 10,
-          "maxLength": 10,
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "waterGlasses": {
-          "type": "number"
+        "cards": {
+          "type": "array"
         },
-        "creatineTaken": {
-          "type": "boolean"
-        },
-        "mealsDone": {
-          "type": "object"
-        },
-        "exercisesDoneKeys": {
+        "masteredIds": {
           "type": "array"
         },
         "createdAt": {
@@ -166,11 +244,9 @@
       },
       "required": [
         "ownerId",
-        "date",
-        "waterGlasses",
-        "creatineTaken",
-        "mealsDone",
-        "exercisesDoneKeys",
+        "sessionId",
+        "cards",
+        "masteredIds",
         "createdAt",
         "updatedAt"
       ]
@@ -178,16 +254,20 @@
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": { "$ref": "#/entities/UserProfileDoc" },
-      "description": "Private user profile, body data, onboarding status, reminder preferences, and workout stats."
+      "schema": { "$ref": "#/entities/StudyUserProfile" },
+      "description": "Private student account profile and default study preferences."
     },
-    "/users/{userId}/weights/{weightId}": {
-      "schema": { "$ref": "#/entities/WeightEntryDoc" },
-      "description": "Per-user weight check-in history subcollection."
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StudySessionDoc" },
+      "description": "Saved PDF/text study sessions containing translations, explanations, summaries, and key terms."
     },
-    "/users/{userId}/dailyHabits/{dateId}": {
-      "schema": { "$ref": "#/entities/DailyHabitDoc" },
-      "description": "Per-user daily habits keyed by ISO date YYYY-MM-DD."
+    "/users/{userId}/sessions/{sessionId}/quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/StudyQuizDoc" },
+      "description": "Generated quizzes and scores attached to a study session."
+    },
+    "/users/{userId}/sessions/{sessionId}/decks/{deckId}": {
+      "schema": { "$ref": "#/entities/StudyDeckDoc" },
+      "description": "Flashcard decks and mastered card IDs attached to a study session."
     }
   }
 }

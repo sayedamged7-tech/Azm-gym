@@ -15,9 +15,11 @@ const ai = new GoogleGenAI({
   httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
 });
 
-// Simple in-memory rate limiter per IP (25 requests per minute)
+const MODEL_NAME = 'gemini-helium';
+
+// In-memory IP rate limiter (30 requests/min)
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
-const RATE_LIMIT_MAX = 25;
+const RATE_LIMIT_MAX = 30;
 const RATE_WINDOW_MS = 60_000;
 
 function checkRateLimit(ip: string): boolean {
@@ -32,131 +34,627 @@ function checkRateLimit(ip: string): boolean {
   return true;
 }
 
-function clampNum(val: unknown, min: number, max: number, fallback: number): number {
-  const n = Number(val);
+function cleanText(val: unknown, maxLen: number): string {
+  if (typeof val !== 'string') return '';
+  return val
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  const n = Math.round(Number(val));
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
 }
 
-function cleanText(val: unknown, maxLen: number): string {
-  if (typeof val !== 'string') return '';
-  return val.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, maxLen);
+const ALLOWED_PDF_MIME = new Set(['application/pdf']);
+const ALLOWED_IMG_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const MAX_BASE64_LENGTH = 22_000_000; // ~16MB raw file
+
+const LEVEL_INSTRUCTIONS: Record<string, string> = {
+  simple:
+    'مستوى مبسط جدًا: اشرح كما لو كنت تخاطب طالبًا يتعرف على الموضوع لأول مرة، بدون مصطلحات معقدة غير مشروحة، مع تشبيهات يومية قريبة.',
+  highschool:
+    'مستوى ثانوي واضح: اشرح بطريقة منهجية متدرجة تربط الفكرة بالأساسيات وتبرز النقاط التي تتكرر في الامتحانات.',
+  university:
+    'مستوى جامعي دقيق: حافظ على المصطلحات العلمية الدقيقة بالإنجليزية بين قوسين عند الحاجة مع شرح عميق ومنظم لكل فكرة وسببها.',
+  exam:
+    'مراجعة ليلة الامتحان: ركز مباشرة على الزبدة، أهم المقارنات، القوانين، التعريفات الحرجة، والفخاخ الشائعة في الامتحانات.',
+};
+
+const DIALECT_INSTRUCTIONS: Record<string, string> = {
+  egyptian:
+    'استخدم عامية مصرية راقية وسهلة جدًا للفهم (زي مدرس مصري شاطر بيبسّط المنهج)، مع بقاء المصطلحات العلمية الدقيقة واضحة.',
+  arabic:
+    'استخدم اللغة العربية الفصحى المعاصرة السلسة والواضحة الخالية من التعقيد اللفظي.',
+  examples:
+    'اعتمد بشكل أساسي على أمثلة واقعية وتشبيهات عملية من الحياة اليومية لتوضيح كل مفهوم قبل تلخيصه علميًا.',
+  academic:
+    'استخدم أسلوبًا أكاديميًا منظمًا بعناوين واضحة، نقاط محددة، ومصطلحات علمية دقيقة مع ترجمتها.',
+};
+
+const FOCUS_INSTRUCTIONS: Record<string, string> = {
+  explain: 'ركّز على الشرح العميق والمنظم لكل جزء من الملف بالترتيب مع ربط الأفكار ببعضها.',
+  translate:
+    'ركّز على تقديم ترجمة كاملة ودقيقة ومرتبة للمحتوى مع الحفاظ على العناوين والقوائم والمصطلحات العلمية، واجعل قسم الشرح ملخصًا داعمًا للفهم.',
+  simplify:
+    'ركّز على تبسيط الأفكار الصعبة وتحويل الفقرات الطويلة إلى خطوات ونقاط سهلة الفهم والحفظ.',
+  formulas:
+    'ركّز على استخراج القوانين والتعريفات والمقارنات والشروط والحسابات الأساسية وشرح متى يُستخدم كل قانون أو مصطلح.',
+};
+
+const TARGET_LANG_INSTRUCTIONS: Record<string, string> = {
+  ar: 'اكتب الترجمة والشرح باللغة العربية (مع إبقاء المصطلحات الإنجليزية الهامة بين قوسين إذا كان الملف إنجليزيًا).',
+  en: 'Write the translation in clear, natural English while keeping the explanation easy to study.',
+  bilingual:
+    'قدّم الترجمة بشكل ثنائي اللغة مرتب فقرة بفقرة (النص الأصلي ثم الترجمة العربية المقابلة له مباشرة) ليسهل المراجعة والمقارنة.',
+};
+
+function parseJsonSafe<T>(raw: string | undefined): T | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const withoutFence = trimmed
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(withoutFence) as T;
+  } catch {
+    const start = withoutFence.indexOf('{');
+    const end = withoutFence.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try {
+        return JSON.parse(withoutFence.slice(start, end + 1)) as T;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
 }
 
-const GOAL_LABELS: Record<string, string> = {
-  cut: 'تنشيف وتخسيس دهون',
-  recomp: 'شد ونحت الجسم',
-  bulk: 'تضخيم وبناء عضل',
-  athletic: 'لياقة وقوة وثبات',
-};
+function mapGeminiError(err: unknown): { status: number; message: string } {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (
+    msg.includes('API_KEY_INVALID') ||
+    msg.includes('PERMISSION_DENIED') ||
+    msg.includes('403')
+  ) {
+    return {
+      status: 401,
+      message: 'تعذّر الاتصال بخدمة الذكاء الاصطناعي — راجع مفتاح Gemini في Settings > Secrets.',
+    };
+  }
+  if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
+    return {
+      status: 429,
+      message: 'تم استهلاك الحد المسموح مؤقتًا — انتظر لحظات وحاول مرة أخرى.',
+    };
+  }
+  if (msg.includes('INVALID_ARGUMENT') || msg.includes('unable to process') || msg.includes('PDF')) {
+    return {
+      status: 400,
+      message: 'تعذرت قراءة الملف — تأكد أنه ملف PDF غير محمي بكلمة مرور أو جرّب لصق النص مباشرة.',
+    };
+  }
+  console.error('Gemini API error:', msg);
+  return {
+    status: 500,
+    message: 'حدث خطأ مؤقت أثناء معالجة الملف — جرّب مرة أخرى بعد ثوانٍ.',
+  };
+}
+
+function buildSourceContentBlock(body: Record<string, unknown>): {
+  block:
+    | { type: 'document'; mime_type: string; data: string }
+    | { type: 'image'; mime_type: string; data: string }
+    | { type: 'text'; text: string }
+    | null;
+  error?: string;
+} {
+  const sourceType = typeof body.sourceType === 'string' ? body.sourceType : 'text';
+
+  if (sourceType === 'pdf') {
+    const mimeType = typeof body.mimeType === 'string' ? body.mimeType.toLowerCase() : '';
+    const fileBase64 = typeof body.fileBase64 === 'string' ? body.fileBase64.trim() : '';
+    if (!ALLOWED_PDF_MIME.has(mimeType)) {
+      return { block: null, error: 'الملف المرفوع لازم يكون بصيغة PDF.' };
+    }
+    if (!fileBase64 || fileBase64.length < 20) {
+      return { block: null, error: 'ملف الـ PDF فارغ أو غير صالح.' };
+    }
+    if (fileBase64.length > MAX_BASE64_LENGTH) {
+      return { block: null, error: 'حجم الملف كبير جدًا — الحد الأقصى حوالي 15 ميجابايت.' };
+    }
+    return {
+      block: { type: 'document', mime_type: 'application/pdf', data: fileBase64 },
+    };
+  }
+
+  if (sourceType === 'image') {
+    const mimeType = typeof body.mimeType === 'string' ? body.mimeType.toLowerCase() : '';
+    const fileBase64 = typeof body.fileBase64 === 'string' ? body.fileBase64.trim() : '';
+    if (!ALLOWED_IMG_MIME.has(mimeType)) {
+      return { block: null, error: 'صيغة الصورة غير مدعومة — استخدم PNG أو JPG أو WebP.' };
+    }
+    if (!fileBase64 || fileBase64.length < 20) {
+      return { block: null, error: 'الصورة غير صالحة أو فارغة.' };
+    }
+    if (fileBase64.length > MAX_BASE64_LENGTH) {
+      return { block: null, error: 'حجم الصورة كبير جدًا — الحد الأقصى حوالي 15 ميجابايت.' };
+    }
+    return {
+      block: { type: 'image', mime_type: mimeType, data: fileBase64 },
+    };
+  }
+
+  const rawText = cleanText(body.rawText, 60000);
+  if (rawText.length < 15) {
+    return { block: null, error: 'اكتب أو الصق نص المحاضرة (على الأقل سطر واضح) عشان أقدر أساعدك.' };
+  }
+  return {
+    block: { type: 'text', text: `نص المحاضرة / المحتوى الدراسي:\n\n${rawText}` },
+  };
+}
 
 async function startServer() {
   const app = express();
   app.set('trust proxy', true);
-  app.use(express.json({ limit: '256kb' }));
+  app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });
 
-  app.post('/api/chat', async (req, res) => {
+  // 1) Analyze PDF / Image / Text -> Translation + Tailored Explanation + Summary + Key Terms + Flashcards
+  app.post('/api/study/analyze', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (!checkRateLimit(clientIp)) {
-      res.status(429).json({
-        error: 'بعتّ رسائل كتير بسرعة — استنى دقيقة وجرب تاني.',
-      });
+      res.status(429).json({ error: 'بعتّ طلبات كتير بسرعة — استنى دقيقة وجرب تاني.' });
       return;
     }
 
     if (!process.env.GEMINI_API_KEY) {
       res.status(503).json({
-        error: 'المدرب الذكي غير مفعّل حاليًا — تأكد من إعداد مفتاح Gemini في Settings > Secrets.',
+        error: 'الخدمة غير مفعّلة حاليًا — تأكد من إعداد مفتاح Gemini في Settings > Secrets.',
       });
       return;
     }
 
-    const body = req.body && typeof req.body === 'object' ? req.body : null;
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : null;
+    if (!body) {
+      res.status(400).json({ error: 'طلب غير صالح.' });
+      return;
+    }
+
+    const sourceResult = buildSourceContentBlock(body);
+    if (!sourceResult.block) {
+      res.status(400).json({ error: sourceResult.error || 'محتوى غير صالح.' });
+      return;
+    }
+
+    const level = typeof body.level === 'string' && body.level in LEVEL_INSTRUCTIONS ? body.level : 'highschool';
+    const dialect = typeof body.dialect === 'string' && body.dialect in DIALECT_INSTRUCTIONS ? body.dialect : 'egyptian';
+    const focus = typeof body.focus === 'string' && body.focus in FOCUS_INSTRUCTIONS ? body.focus : 'explain';
+    const targetLanguage =
+      typeof body.targetLanguage === 'string' && body.targetLanguage in TARGET_LANG_INSTRUCTIONS
+        ? body.targetLanguage
+        : 'ar';
+    const customInstructions = cleanText(body.customInstructions, 600);
+    const fileName = cleanText(body.fileName, 160) || 'ملف دراسي';
+
+    const systemInstruction = [
+      'أنت «مُذاكِر»، مدرس خبير ومساعد مذاكرة عربي ذكي تساعد الطلاب على فهم وترجمة وتلخيص ملفات PDF والمحاضرات بدقة وأمانة كاملة للمحتوى.',
+      'التزم حرفيًا بمعلومات المصدر المرفق ولا تخترع حقائق غير موجودة فيه.',
+      LEVEL_INSTRUCTIONS[level],
+      DIALECT_INSTRUCTIONS[dialect],
+      FOCUS_INSTRUCTIONS[focus],
+      TARGET_LANG_INSTRUCTIONS[targetLanguage],
+      customInstructions ? `طلب خاص من الطالب: ${customInstructions}` : '',
+      'قواعد التنسيق الداخلي للنصوص:',
+      '- استخدم فقرات مرتبة وعناوين مرقمة واضحة (مثل: 1. عنوان الجزء) وسطور فارغة بين الأقسام لتسهيل القراءة.',
+      '- لا تستخدم رموز markdown مزعجة مثل ** أو ### داخل النصوص.',
+      '- في النقاط المختصرة (summaryPoints) اكتب 6 إلى 10 نقاط مركزة ومفيدة للحفظ.',
+      '- في المصطلحات (keyTerms) استخرج 5 إلى 12 مصطلحًا أو تعريفًا مهمًا من المحتوى.',
+      '- في البطاقات (flashcards) جهّز 6 إلى 10 بطاقات مراجعة (سؤال قصير أو مصطلح في الأمام، إجابة مركزة في الخلف).',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const promptText =
+      `اسم المصدر: ${fileName}\n` +
+      'المطلوب: حلّل المحتوى بالكامل وأرجع النتيجة بصيغة JSON مطابقة للـ schema تمامًا، تتضمن:\n' +
+      '- title: عنوان عربي واضح ومختصر للدرس أو الفصل\n' +
+      '- subject: اسم المادة أو التخصص التقريبي\n' +
+      '- explanation: الشرح الكامل والمبسط والمنظم حسب اختيار الطالب (طويل ووافي بدون اختصار مخل)\n' +
+      '- translation: ترجمة دقيقة ومرتبة لمحتوى الملف حسب لغة الترجمة المطلوبة (وإذا كان الملف بنفس اللغة، قدّم إعادة صياغة مرتبة للمحتوى الأساسي)\n' +
+      '- summaryPoints: مصفوفة من 6 إلى 10 نقاط تلخيصية مركزة\n' +
+      '- keyTerms: مصفوفة من كائنات {term, meaning}\n' +
+      '- flashcards: مصفوفة من كائنات {front, back} للمراجعة السريعة';
+
+    try {
+      const interaction = await ai.interactions.create({
+        model: MODEL_NAME,
+        input: [
+          sourceResult.block,
+          { type: 'text', text: promptText },
+        ],
+        system_instruction: systemInstruction,
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              subject: { type: 'string' },
+              explanation: { type: 'string' },
+              translation: { type: 'string' },
+              summaryPoints: {
+                type: 'array',
+                items: { type: 'string' },
+              },
+              keyTerms: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    term: { type: 'string' },
+                    meaning: { type: 'string' },
+                  },
+                  required: ['term', 'meaning'],
+                },
+              },
+              flashcards: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    front: { type: 'string' },
+                    back: { type: 'string' },
+                  },
+                  required: ['front', 'back'],
+                },
+              },
+            },
+            required: [
+              'title',
+              'subject',
+              'explanation',
+              'translation',
+              'summaryPoints',
+              'keyTerms',
+              'flashcards',
+            ],
+          },
+        },
+      });
+
+      const parsed = parseJsonSafe<{
+        title: string;
+        subject: string;
+        explanation: string;
+        translation: string;
+        summaryPoints: string[];
+        keyTerms: Array<{ term: string; meaning: string }>;
+        flashcards: Array<{ front: string; back: string }>;
+      }>(interaction.output_text);
+
+      if (!parsed || (!parsed.explanation && !parsed.translation)) {
+        res.status(502).json({
+          error: 'النتيجة مرجعتش بالشكل المتوقع المرة دي — جرّب تضغط تنفيذ تاني.',
+        });
+        return;
+      }
+
+      res.json({
+        title: cleanText(parsed.title, 150) || fileName.replace(/\.pdf$/i, ''),
+        subject: cleanText(parsed.subject, 70) || 'مادة عامة',
+        explanation: cleanText(parsed.explanation, 110000),
+        translation: cleanText(parsed.translation, 110000),
+        summaryPoints: (Array.isArray(parsed.summaryPoints) ? parsed.summaryPoints : [])
+          .map((p) => cleanText(p, 580))
+          .filter(Boolean)
+          .slice(0, 25),
+        keyTerms: (Array.isArray(parsed.keyTerms) ? parsed.keyTerms : [])
+          .map((k) => ({
+            term: cleanText(k?.term, 140),
+            meaning: cleanText(k?.meaning, 500),
+          }))
+          .filter((k) => k.term && k.meaning)
+          .slice(0, 35),
+        flashcards: (Array.isArray(parsed.flashcards) ? parsed.flashcards : [])
+          .map((c, idx) => ({
+            id: `card_${Date.now()}_${idx}`,
+            front: cleanText(c?.front, 300),
+            back: cleanText(c?.back, 700),
+          }))
+          .filter((c) => c.front && c.back)
+          .slice(0, 30),
+      });
+    } catch (err) {
+      const mapped = mapGeminiError(err);
+      res.status(mapped.status).json({ error: mapped.message });
+    }
+  });
+
+  // 2) Generate Interactive Quiz from PDF / Image / Text / Already-Processed Study Notes
+  app.post('/api/study/quiz', async (req, res) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkRateLimit(clientIp)) {
+      res.status(429).json({ error: 'بعتّ طلبات كتير بسرعة — استنى دقيقة وجرب تاني.' });
+      return;
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({
+        error: 'الخدمة غير مفعّلة حاليًا — تأكد من إعداد مفتاح Gemini في Settings > Secrets.',
+      });
+      return;
+    }
+
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : null;
+    if (!body) {
+      res.status(400).json({ error: 'طلب غير صالح.' });
+      return;
+    }
+
+    const questionType =
+      typeof body.questionType === 'string' && ['mixed', 'mcq', 'truefalse', 'short'].includes(body.questionType)
+        ? body.questionType
+        : 'mixed';
+    const difficulty =
+      typeof body.difficulty === 'string' && ['easy', 'medium', 'hard'].includes(body.difficulty)
+        ? body.difficulty
+        : 'medium';
+    const dialect =
+      typeof body.dialect === 'string' && body.dialect in DIALECT_INSTRUCTIONS ? body.dialect : 'egyptian';
+    const count = clampInt(body.count, 3, 20, 8);
+    const customFocus = cleanText(body.customFocus, 400);
+    const notesContext = cleanText(body.notesContext, 55000);
+
+    let inputContentBlock:
+      | { type: 'document'; mime_type: string; data: string }
+      | { type: 'image'; mime_type: string; data: string }
+      | { type: 'text'; text: string };
+
+    if (body.sourceType === 'notes' || (!body.fileBase64 && notesContext.length >= 30)) {
+      if (notesContext.length < 30) {
+        res.status(400).json({ error: 'مفيش محتوى كافي لتوليد أسئلة — ارفع ملف أو الصق نص الأول.' });
+        return;
+      }
+      inputContentBlock = {
+        type: 'text',
+        text: `المادة الدراسية التي ستُبنى عليها الأسئلة:\n\n${notesContext}`,
+      };
+    } else {
+      const sourceResult = buildSourceContentBlock(body);
+      if (!sourceResult.block) {
+        res.status(400).json({ error: sourceResult.error || 'محتوى غير صالح.' });
+        return;
+      }
+      inputContentBlock = sourceResult.block;
+    }
+
+    const difficultyArabic =
+      difficulty === 'easy'
+        ? 'سهل (مباشر لاختبار الفهم الأساسي)'
+        : difficulty === 'hard'
+          ? 'صعب / مستوى امتحان (فهم عميق ومقارنات واستنتاج واختيارات قريبة)'
+          : 'متوسط (متوازن بين الفهم والتطبيق)';
+
+    const typeArabic =
+      questionType === 'mcq'
+        ? 'كل الأسئلة اختيار من متعدد (mcq) بـ 4 اختيارات منطقية وإجابة واحدة صحيحة.'
+        : questionType === 'truefalse'
+          ? 'كل الأسئلة صح أو خطأ (truefalse) مع options: ["صح", "خطأ"] و correctIndex = 0 لصح أو 1 لخطأ.'
+          : questionType === 'short'
+            ? 'كل الأسئلة مقالية قصيرة / فسّر / عرّف (short) مع options: [] و correctIndex: -1 و modelAnswer نموذجية واضحة.'
+            : 'نوّع الأسئلة بين اختيار من متعدد (mcq)، وصح أو خطأ (truefalse)، وأسئلة مقالية قصيرة (short).';
+
+    const systemInstruction = [
+      'أنت أستاذ امتحانات خبير تبني أسئلة دقيقة وممتعة وعادلة مباشرة من المحتوى الدراسي المرفق فقط.',
+      DIALECT_INSTRUCTIONS[dialect],
+      `مستوى الصعوبة المطلوب: ${difficultyArabic}`,
+      `نوع الأسئلة المطلوب: ${typeArabic}`,
+      customFocus ? `توجيه إضافي من الطالب: ${customFocus}` : '',
+      'شروط الجودة:',
+      '- ممنوع استخدام markdown معقد مثل ** داخل نص الأسئلة أو الاختيارات.',
+      '- لكل سؤال اكتب explanation واضحة ومفيدة تشرح سبب صحة الإجابة.',
+      '- في أسئلة mcq اجعل الإجابة الصحيحة موزعة عشوائيًا بين الفهارس 0 و1 و2 و3 ولا تكرر نفس الموضع.',
+      '- في أسئلة truefalse اجعل options بالضبط ["صح", "خطأ"].',
+      '- في أسئلة short اجعل options مصفوفة فارغة [] و correctIndex = -1 و modelAnswer إجابة نموذجية مركزة.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      const interaction = await ai.interactions.create({
+        model: MODEL_NAME,
+        input: [
+          inputContentBlock,
+          {
+            type: 'text',
+            text: `أنشئ بالضبط ${count} أسئلة متنوعة ومختلفة وغير مكررة من المحتوى المرفق مع عنوان مناسب للاختبار.`,
+          },
+        ],
+        system_instruction: systemInstruction,
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              quizTitle: { type: 'string' },
+              questions: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    type: { type: 'string', enum: ['mcq', 'truefalse', 'short'] },
+                    question: { type: 'string' },
+                    options: { type: 'array', items: { type: 'string' } },
+                    correctIndex: { type: 'integer' },
+                    modelAnswer: { type: 'string' },
+                    explanation: { type: 'string' },
+                    difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'] },
+                  },
+                  required: [
+                    'type',
+                    'question',
+                    'options',
+                    'correctIndex',
+                    'modelAnswer',
+                    'explanation',
+                    'difficulty',
+                  ],
+                },
+              },
+            },
+            required: ['quizTitle', 'questions'],
+          },
+        },
+      });
+
+      const parsed = parseJsonSafe<{
+        quizTitle: string;
+        questions: Array<{
+          type: 'mcq' | 'truefalse' | 'short';
+          question: string;
+          options: string[];
+          correctIndex: number;
+          modelAnswer: string;
+          explanation: string;
+          difficulty: 'easy' | 'medium' | 'hard';
+        }>;
+      }>(interaction.output_text);
+
+      if (!parsed || !Array.isArray(parsed.questions) || parsed.questions.length === 0) {
+        res.status(502).json({ error: 'تعذّر توليد الأسئلة المرة دي — جرّب تاني.' });
+        return;
+      }
+
+      const cleanQuestions = parsed.questions
+        .slice(0, 25)
+        .map((q, idx) => {
+          const qType =
+            q.type === 'truefalse' || q.type === 'short' || q.type === 'mcq' ? q.type : 'mcq';
+          let options = Array.isArray(q.options)
+            ? q.options.map((o) => cleanText(o, 250)).filter(Boolean)
+            : [];
+          let correctIndex = Number.isInteger(q.correctIndex) ? q.correctIndex : 0;
+
+          if (qType === 'truefalse') {
+            options = ['صح', 'خطأ'];
+            correctIndex = correctIndex === 1 ? 1 : 0;
+          } else if (qType === 'short') {
+            options = [];
+            correctIndex = -1;
+          } else {
+            if (options.length < 2) {
+              options = ['الإجابة الأولى', 'الإجابة الثانية', 'الإجابة الثالثة', 'الإجابة الرابعة'];
+            }
+            options = options.slice(0, 4);
+            if (correctIndex < 0 || correctIndex >= options.length) correctIndex = 0;
+          }
+
+          return {
+            id: `q_${Date.now()}_${idx}`,
+            type: qType,
+            question: cleanText(q.question, 600),
+            options,
+            correctIndex,
+            modelAnswer: cleanText(q.modelAnswer, 800) || (correctIndex >= 0 ? options[correctIndex] : ''),
+            explanation: cleanText(q.explanation, 800),
+            difficulty:
+              q.difficulty === 'easy' || q.difficulty === 'hard' || q.difficulty === 'medium'
+                ? q.difficulty
+                : difficulty,
+          };
+        })
+        .filter((q) => q.question.length > 3);
+
+      res.json({
+        quizTitle: cleanText(parsed.quizTitle, 140) || 'اختبار تفاعلي على الملف',
+        questions: cleanQuestions,
+      });
+    } catch (err) {
+      const mapped = mapGeminiError(err);
+      res.status(mapped.status).json({ error: mapped.message });
+    }
+  });
+
+  // 3) Interactive Follow-Up Tutor Chat grounded in the current study session
+  app.post('/api/study/tutor', async (req, res) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkRateLimit(clientIp)) {
+      res.status(429).json({ error: 'بعتّ رسائل كتير بسرعة — استنى دقيقة وجرب تاني.' });
+      return;
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({
+        error: 'المُدرس الذكي غير مفعّل حاليًا — تأكد من إعداد مفتاح Gemini في Settings > Secrets.',
+      });
+      return;
+    }
+
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : null;
     if (!body || !Array.isArray(body.messages) || body.messages.length === 0) {
-      res.status(400).json({ error: 'برجاء كتابة سؤال للمدرب الذكي.' });
+      res.status(400).json({ error: 'اكتب سؤالك للمُدرس الذكي الأول.' });
       return;
     }
 
     type ValidMsg = { role: 'user' | 'model'; text: string };
-    const rawMessages: unknown[] = body.messages;
-    const validMessages: ValidMsg[] = rawMessages
-      .slice(-14)
-      .map((m: unknown): ValidMsg | null => {
+    const validMessages = (body.messages as unknown[])
+      .slice(-12)
+      .map((m): ValidMsg | null => {
         if (!m || typeof m !== 'object') return null;
         const msg = m as Record<string, unknown>;
         const role: 'user' | 'model' | null =
           msg.role === 'model' ? 'model' : msg.role === 'user' ? 'user' : null;
         const text = cleanText(msg.text, 1500);
-        if (!role || !text) return null;
-        return { role, text };
+        return role && text ? { role, text } : null;
       })
       .filter((m): m is ValidMsg => m !== null);
 
     if (validMessages.length === 0 || validMessages[validMessages.length - 1].role !== 'user') {
-      res.status(400).json({ error: 'برجاء كتابة رسالة واضحة للمدرب الذكي.' });
+      res.status(400).json({ error: 'اكتب سؤال واضح للمُدرس.' });
       return;
     }
 
-    // Sanitize optional user context
-    const ctx =
-      body.context && typeof body.context === 'object'
-        ? (body.context as Record<string, unknown>)
-        : {};
-    const gender = ctx.gender === 'female' ? 'أنثى' : 'ذكر';
-    const age = clampNum(ctx.age, 14, 90, 24);
-    const heightCm = clampNum(ctx.heightCm, 120, 230, 175);
-    const weightKg = clampNum(ctx.weightKg, 35, 250, 80);
-    const targetWeightKg = clampNum(ctx.targetWeightKg, 35, 250, 75);
-    const goalKey = typeof ctx.goal === 'string' && ctx.goal in GOAL_LABELS ? ctx.goal : 'cut';
-    const workoutLocation = ctx.workoutLocation === 'home' ? 'في البيت بدون أدوات أو جيم' : 'في الجيم بأوزان';
-    const daysPerWeek = clampNum(ctx.daysPerWeek, 3, 6, 4);
-    const targetCalories = clampNum(ctx.targetCalories, 1200, 5000, 2000);
-    const proteinG = clampNum(ctx.proteinG, 40, 350, 120);
-    const bodyFatPct = clampNum(ctx.bodyFatPct, 5, 55, 22);
-    const leanMassKg = clampNum(ctx.leanMassKg, 20, 160, 60);
-    const bmi = clampNum(ctx.bmi, 12, 60, 25);
-    const hasMedicalCondition = Boolean(ctx.hasMedicalCondition);
-    const medicalNotes = cleanText(ctx.medicalNotes, 200);
-    const waistToHeight =
-      ctx.waistToHeightRatio !== null && ctx.waistToHeightRatio !== undefined
-        ? clampNum(ctx.waistToHeightRatio, 0.25, 1.2, 0.5)
-        : null;
+    const notesContext = cleanText(body.notesContext, 30000);
+    const dialect =
+      typeof body.dialect === 'string' && body.dialect in DIALECT_INSTRUCTIONS ? body.dialect : 'egyptian';
+    const level =
+      typeof body.level === 'string' && body.level in LEVEL_INSTRUCTIONS ? body.level : 'highschool';
 
     const systemInstruction = [
-      'أنت «مدرب عزم الذكي»، كوتش لياقة وتغذية مصري ودود وعملي تتكلم باللهجة المصرية البسيطة والواضحة.',
-      'ردودك مرتبة وقصيرة ومفيدة مباشرة (بدون حشو أو علامات markdown معقدة مثل ** أو ###).',
-      'لو بتعمل قائمة، استخدم نقاط بسيطة (-) أو أرقام واضحة.',
-      'راعي بدقة بيانات المستخدم الحالية:',
-      `- النوع: ${gender}`,
-      `- العمر: ${age} سنة | الطول: ${heightCm} سم | الوزن الحالي: ${weightKg} كجم | الهدف: ${targetWeightKg} كجم`,
-      `- نوع الهدف: ${GOAL_LABELS[goalKey]}`,
-      `- مكان التمرين: ${workoutLocation} (${daysPerWeek} أيام بالأسبوع)`,
-      `- التحليل: BMI=${bmi} | نسبة دهون مقدرة=${bodyFatPct}% | الكتلة العضلية الصافية=${leanMassKg} كجم${waistToHeight ? ` | نسبة الخصر للطول=${waistToHeight}` : ''}`,
-      `- السعرات المستهدفة يوميًا: ${targetCalories} سعرة | البروتين: ${proteinG} جم`,
-      `- الحالة الصحية: ${hasMedicalCondition ? `لديه حالة صحية أو إصابة${medicalNotes ? ` (${medicalNotes})` : ''}` : 'سليم ولا يشتكي من أمراض مزمنة'}`,
-      'قواعد أمان صارمة:',
-      '- لو المستخدم عنده مرض أو إصابة أو حامل أو مرضع أو سأل عن أدوية/هرمونات/دايت قاسي: لا تصف علاجًا طبيًا ولا دايت قاسي، وانصحه فورًا بمراجعة طبيب أو أخصائي تغذية علاجية.',
-      '- لا تقترح أبدًا أقل من 1200 سعرة للبنات أو 1500 سعرة للرجالة.',
-      '- في الأكل اقترح أكل مصري بيتي واقتصادي ومتاح (فول، بيض، جبنة قريش، عدس، ترمس، فراخ، تونة، سمك بلطي، خضار بلدي، عيش بلدي).',
-      '- في تمارين البيت بدون فلوس اقترح تمارين بوزن الجسم فقط أو فوطة وزجاجة مية، وراعي الفرق بين البنات والرجالة وحماية الركب وأسفل الضهر.',
-    ].join('\n');
+      'أنت «مُذاكِر»، مدرس خصوصي صبور ومتميز يجاوب على أسئلة الطالب بناءً على الدرس الذي يذاكره الآن.',
+      DIALECT_INSTRUCTIONS[dialect],
+      LEVEL_INSTRUCTIONS[level],
+      'اجعل ردودك مباشرة ومرتبة وسهلة القراءة بدون رموز markdown مثل ** أو ###.',
+      'لو الطالب طلب مثال إضافي أو تشبيه أو مقارنة، قدّمه بطريقة واضحة ومرتبطة بالدرس.',
+      notesContext ? `سياق الدرس الحالي:\n${notesContext}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     const historyText = validMessages
       .slice(0, -1)
-      .map((m) => `${m.role === 'user' ? 'المستخدم' : 'المدرب'}: ${m.text}`)
+      .map((m) => `${m.role === 'user' ? 'الطالب' : 'المُدرس'}: ${m.text}`)
       .join('\n');
     const latestUser = validMessages[validMessages.length - 1].text;
     const promptInput = historyText
-      ? `سياق المحادثة السابقة:\n${historyText}\n\nسؤال المستخدم الحالي:\n${latestUser}`
+      ? `المحادثة السابقة:\n${historyText}\n\nسؤال الطالب الآن:\n${latestUser}`
       : latestUser;
 
     try {
       const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
+        model: MODEL_NAME,
         input: promptInput,
         system_instruction: systemInstruction,
         store: false,
@@ -164,31 +662,14 @@ async function startServer() {
 
       const reply = interaction.output_text?.trim();
       if (!reply) {
-        res.status(502).json({
-          error: 'المدرب الذكي مرجعش رد واضح المرة دي — جرب تصيغ سؤالك تاني.',
-        });
+        res.status(502).json({ error: 'المُدرس مرجعش رد واضح — جرّب تصيغ سؤالك تاني.' });
         return;
       }
 
       res.json({ reply });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED') || msg.includes('403')) {
-        res.status(401).json({
-          error: 'تعذّر الاتصال بالمدرب الذكي — تأكد من صلاحية مفتاح Gemini في Settings > Secrets.',
-        });
-        return;
-      }
-      if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
-        res.status(429).json({
-          error: 'تم استهلاك الحد المسموح مؤقتًا — استنى شوية وجرب تاني.',
-        });
-        return;
-      }
-      console.error('AI Coach error:', msg);
-      res.status(500).json({
-        error: 'حصلت مشكلة مؤقتة في الاتصال بالمدرب الذكي — جرب تاني بعد ثواني.',
-      });
+    } catch (err) {
+      const mapped = mapGeminiError(err);
+      res.status(mapped.status).json({ error: mapped.message });
     }
   });
 
@@ -203,8 +684,6 @@ async function startServer() {
       appType: 'spa',
     });
 
-    // Prevent Vite 8's client script from opening a failing HMR WebSocket
-    // while keeping all real exports (updateStyle, removeStyle, createHotContext, etc.) intact.
     app.get('/@vite/client', async (_req, res, next) => {
       try {
         const result = await vite.transformRequest('/@vite/client');
@@ -242,7 +721,7 @@ async function startServer() {
 
   const server = http.createServer(app);
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Azm Fitness server running on http://localhost:${PORT}`);
+    console.log(`Muzakir Study server running on http://localhost:${PORT}`);
   });
 }
 

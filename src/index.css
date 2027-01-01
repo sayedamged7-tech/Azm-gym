@@ -1,9 +1,10 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   html {
     scroll-behavior: smooth;
-    font-family: 'IBM Plex Sans Arabic', sans-serif;
+    font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
   }
 
   h1,
@@ -15,9 +16,22 @@
   }
 
   .font-mono-num {
-    font-family: 'IBM Plex Mono', monospace;
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Crisp custom scrollbars for reading panes */
+.study-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.study-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.study-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(15, 92, 110, 0.22);
+  border-radius: 999px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -28,5 +42,16 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  header,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
   }
 }

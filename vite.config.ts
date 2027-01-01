@@ -12,15 +12,15 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        includeAssets: ['icon.svg'],
         manifest: {
           id: '/',
-          name: 'عزم — الجيم والتغذية والكرياتين والتلاوات',
-          short_name: 'عزم',
+          name: 'مُذاكِر — ترجمة وشرح PDF وأسئلة ذكية',
+          short_name: 'مُذاكِر',
           description:
-            'تطبيق يعمل أوفلاين لتحديد الوزن والجسم المستهدف والنظام الغذائي وجدول الجيم والسواعد والتراي والكرياتين وتلاوات القرآن.',
-          theme_color: '#0D100F',
-          background_color: '#0D100F',
+            'ارفع ملف PDF أو نص المحاضرة لترجمته وتبسيط شرحه حسب أسلوبك وتوليد أسئلة تفاعلية فورية.',
+          theme_color: '#F7F8FA',
+          background_color: '#F7F8FA',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -39,53 +39,17 @@ export default defineConfig(() => {
               type: 'image/png',
               purpose: 'any',
             },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
           ],
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           globIgnores: ['**/assets/aistudio/**'],
-          runtimeCaching: [
-            {
-              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'google-fonts-cache',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: { statuses: [0, 200] },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'gstatic-fonts-cache',
-                expiration: {
-                  maxEntries: 15,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: { statuses: [0, 200] },
-              },
-            },
-          ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
       }),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',

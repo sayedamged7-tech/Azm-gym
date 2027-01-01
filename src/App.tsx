@@ -1,432 +1,627 @@
-import { useEffect, useMemo, useState } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
-import { AccountSettingsModal } from './components/AccountSettingsModal';
-import { AiCoachView } from './components/AiCoachView';
-import { BodyOnboardingView } from './components/BodyOnboardingView';
-import { CreatineProtocolView } from './components/CreatineProtocolView';
-import { ErrorBoundary } from './components/ErrorBoundary';
-import { GoalPlannerView } from './components/GoalPlannerView';
-import { GymReminderModal } from './components/GymReminderModal';
-import { NutritionPlanView } from './components/NutritionPlanView';
-import { OfflineNotice, PWAInstallButton } from './components/PWAInstallButton';
-import { PricingPlansView } from './components/PricingPlansView';
-import { QuranRecitationsView } from './components/QuranRecitationsView';
-import { WorkoutSplitView } from './components/WorkoutSplitView';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { HomeUploadView } from './components/HomeUploadView';
+import { LibraryView } from './components/LibraryView';
+import { QuizBankView } from './components/QuizBankView';
+import { StudyHeader } from './components/StudyHeader';
+import { StudyWorkspaceView, type WorkspaceTab } from './components/StudyWorkspaceView';
+import { auth, googleProvider } from './firebase';
 import {
-  buildHomeWorkoutSplit,
-  buildWorkoutSplit,
-  calculatePlan,
-  DEFAULT_PROFILE,
-  DEFAULT_REMINDER_SETTINGS,
-  DEFAULT_WORKOUT_STATS,
-  defaultHabits,
-  GOAL_OPTIONS,
-  SEED_WEIGHT_LOG,
-  STORAGE_KEYS,
-  todayIso,
-  type DailyHabits,
-  type GymReminderSettings,
-  type MealSlotKey,
-  type UserProfile,
-  type WeightEntry,
-  type WorkoutStats,
-} from './data/fitness';
+  deleteSessionFromCloud,
+  ensureUserProfile,
+  fetchUserSessions,
+  loadSessionChildren,
+  saveQuizToCloud,
+  saveStudySessionToCloud,
+  updateDeckMastered,
+  updateSessionQuizStats,
+} from './services/firestoreService';
 import {
-  ACTIVE_PLAN_KEY,
-  SUB_REQUESTS_KEY,
-  type PlanId,
-  type SubscriptionRequest,
-} from './data/plans';
+  analyzeStudySource,
+  buildNotesContext,
+  generateClientId,
+  generateQuizFromStudy,
+  loadLocalSessions,
+  saveLocalSessions,
+} from './services/studyApi';
+import type {
+  AppView,
+  PendingSource,
+  QuizDifficulty,
+  QuizType,
+  StudyDialect,
+  StudyFocus,
+  StudyLevel,
+  StudyPreferences,
+  StudyQuiz,
+  StudySession,
+  TargetLanguage,
+} from './types';
 
-type ActiveTab = 'goal' | 'nutrition' | 'workout' | 'coach' | 'creatine' | 'quran' | 'plans';
-const ONBOARDING_KEY = 'azm_onboarding_done_v1';
+const DARK_MODE_KEY = 'muzakir_dark_mode';
 
-function readStored<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
+export function App() {
+  const [activeView, setActiveView] = useState<AppView>('home');
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('explain');
 
-function writeStored<T>(key: string, value: T): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-function AzmApp() {
-  const [tab, setTab] = useState<ActiveTab>('goal');
-  const [settingsOpen, setSettingsOpen] = useState(false);
-
-  const [onboardingDone, setOnboardingDone] = useState<boolean>(() =>
-    readStored<boolean>(ONBOARDING_KEY, false)
-  );
-  const [profile, setProfile] = useState<UserProfile>(() => ({
-    ...DEFAULT_PROFILE,
-    ...readStored<Partial<UserProfile>>(STORAGE_KEYS.profile, DEFAULT_PROFILE),
-  }));
-  const [weightLog, setWeightLog] = useState<WeightEntry[]>(() =>
-    readStored<WeightEntry[]>(STORAGE_KEYS.weightLog, SEED_WEIGHT_LOG)
-  );
-  const [habits, setHabits] = useState<DailyHabits>(() => {
-    const stored = readStored<DailyHabits>(STORAGE_KEYS.habits, defaultHabits());
-    return stored.date === todayIso() ? stored : defaultHabits();
+  const [preferences, setPreferences] = useState<StudyPreferences>({
+    level: 'highschool',
+    dialect: 'egyptian',
+    focus: 'explain',
+    targetLanguage: 'ar',
+    customInstructions: '',
   });
-  const [currentPlanId, setCurrentPlanId] = useState<PlanId>(() =>
-    readStored<PlanId>(ACTIVE_PLAN_KEY, 'free')
-  );
-  const [subRequests, setSubRequests] = useState<SubscriptionRequest[]>(() =>
-    readStored<SubscriptionRequest[]>(SUB_REQUESTS_KEY, [])
-  );
-  const [reminderSettings, setReminderSettings] = useState<GymReminderSettings>(() =>
-    readStored<GymReminderSettings>(STORAGE_KEYS.reminder, DEFAULT_REMINDER_SETTINGS)
-  );
-  const [workoutStats, setWorkoutStats] = useState<WorkoutStats>(() =>
-    readStored<WorkoutStats>(STORAGE_KEYS.workoutStats, DEFAULT_WORKOUT_STATS)
-  );
-  const [forceOpenArrival, setForceOpenArrival] = useState(false);
-  const [autoStartVip, setAutoStartVip] = useState(false);
 
-  useEffect(() => writeStored(ONBOARDING_KEY, onboardingDone), [onboardingDone]);
-  useEffect(() => writeStored(STORAGE_KEYS.profile, profile), [profile]);
-  useEffect(() => writeStored(STORAGE_KEYS.weightLog, weightLog), [weightLog]);
-  useEffect(() => writeStored(STORAGE_KEYS.habits, habits), [habits]);
-  useEffect(() => writeStored(ACTIVE_PLAN_KEY, currentPlanId), [currentPlanId]);
-  useEffect(() => writeStored(SUB_REQUESTS_KEY, subRequests), [subRequests]);
-  useEffect(() => writeStored(STORAGE_KEYS.reminder, reminderSettings), [reminderSettings]);
-  useEffect(() => writeStored(STORAGE_KEYS.workoutStats, workoutStats), [workoutStats]);
+  const [sessions, setSessions] = useState<StudySession[]>(() => loadLocalSessions());
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [activeQuizId, setActiveQuizId] = useState<string | null>(null);
 
-  const plan = useMemo(() => calculatePlan(profile), [profile]);
-  const todayWorkout = useMemo(() => {
-    const split =
-      profile.workoutLocation === 'home'
-        ? buildHomeWorkoutSplit(profile.daysPerWeek, profile.goal, profile.gender)
-        : buildWorkoutSplit(profile.daysPerWeek, profile.goal);
-    const dayIdx = new Date().getDay() % split.length;
-    return split[dayIdx];
-  }, [profile.workoutLocation, profile.daysPerWeek, profile.goal, profile.gender]);
-  const goalLabel = GOAL_OPTIONS.find((g) => g.key === profile.goal)?.label ?? '';
+  // Keep in-memory raw sources (never persisted in Firestore) so re-analyze / new quiz uses the real PDF
+  const rawSourcesRef = useRef<Record<string, PendingSource>>({});
 
-  const handleChangeProfile = (patch: Partial<UserProfile>) => {
-    setProfile((prev) => ({ ...prev, ...patch }));
-  };
+  // Loading & error states
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isReanalyzing, setIsReanalyzing] = useState(false);
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
+  const [quizError, setQuizError] = useState<string | null>(null);
+  const [isSavingCloud, setIsSavingCloud] = useState(false);
 
-  const handleCompleteOnboarding = () => {
-    setWeightLog((prev) =>
-      prev.length > 0
-        ? prev
-        : [
-            {
-              id: `w-start-${Date.now()}`,
-              date: todayIso(),
-              weightKg: profile.currentWeightKg,
-            },
-          ]
-    );
-    setOnboardingDone(true);
-  };
+  // Auth state
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
-  const handleResetOnboarding = () => {
-    setOnboardingDone(false);
-  };
+  // Dark / Light reading mode
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(DARK_MODE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
 
-  if (!onboardingDone) {
-    return (
-      <BodyOnboardingView
-        accountName={profile.name || 'بطل عزم'}
-        profile={profile}
-        onChangeProfile={handleChangeProfile}
-        onComplete={handleCompleteOnboarding}
-      />
-    );
-  }
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDarkMode) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem(DARK_MODE_KEY, isDarkMode ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [isDarkMode]);
 
-  const handleUpdateReminder = (patch: Partial<GymReminderSettings>) => {
-    setReminderSettings((prev) => ({ ...prev, ...patch }));
-  };
+  // Persist local cache whenever sessions change
+  useEffect(() => {
+    saveLocalSessions(sessions);
+  }, [sessions]);
 
-  const handleCompleteSession = (durationMinutes: number) => {
-    const today = todayIso();
-    setWorkoutStats((prev) => {
-      const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-      const nextStreak =
-        prev.lastCompletedDate === today
-          ? prev.streakDays
-          : prev.lastCompletedDate === yesterday
-            ? prev.streakDays + 1
-            : 1;
-      return {
-        totalSessions: prev.totalSessions + 1,
-        totalMinutes: prev.totalMinutes + Math.max(1, durationMinutes),
-        streakDays: nextStreak,
-        lastCompletedDate: today,
-      };
+  // Subscribe to Firebase Auth
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (nextUser) {
+        try {
+          await ensureUserProfile({
+            uid: nextUser.uid,
+            email: nextUser.email,
+            displayName: nextUser.displayName,
+          });
+          const cloudSessions = await fetchUserSessions(nextUser.uid);
+          if (cloudSessions.length > 0) {
+            setSessions((prev) => {
+              const cloudIds = new Set(cloudSessions.map((s) => s.id));
+              const localOnly = prev.filter((p) => !cloudIds.has(p.id) && !p.isCloudSaved);
+              return [...cloudSessions, ...localOnly];
+            });
+          }
+        } catch (err) {
+          console.error('Failed loading cloud sessions:', err);
+        }
+      }
     });
+    return unsub;
+  }, []);
+
+  const activeSession = useMemo(
+    () => sessions.find((s) => s.id === activeSessionId) || sessions[0] || null,
+    [sessions, activeSessionId]
+  );
+
+  const activeQuiz = useMemo(() => {
+    if (!activeSession) return null;
+    if (!activeQuizId) return activeSession.quizzes[0] || null;
+    return activeSession.quizzes.find((q) => q.id === activeQuizId) || activeSession.quizzes[0] || null;
+  }, [activeSession, activeQuizId]);
+
+  const handleOpenSession = async (session: StudySession, targetView: AppView = 'workspace') => {
+    setActiveSessionId(session.id);
+    setActiveQuizId(session.quizzes[0]?.id || null);
+    if (targetView === 'workspace') {
+      setWorkspaceTab(session.focus === 'translate' ? 'translate' : 'explain');
+    }
+    setActiveView(targetView);
+    setQuizError(null);
+
+    if (user && session.isCloudSaved && session.quizzes.length === 0 && session.flashcards.length === 0) {
+      try {
+        const children = await loadSessionChildren(user.uid, session.id);
+        setSessions((prev) =>
+          prev.map((item) =>
+            item.id === session.id
+              ? {
+                  ...item,
+                  quizzes: children.quizzes,
+                  flashcards: children.flashcards,
+                  masteredCardIds: children.masteredCardIds,
+                  quizCount: children.quizzes.length || item.quizCount,
+                }
+              : item
+          )
+        );
+        if (children.quizzes[0]) {
+          setActiveQuizId(children.quizzes[0].id);
+        }
+      } catch (err) {
+        console.error('Failed loading session children:', err);
+      }
+    }
   };
 
-  const handleAddWeight = (entry: WeightEntry) => {
-    setWeightLog((prev) => [...prev, entry]);
+  const handleAnalyze = async (source: PendingSource, generateQuizAfter: boolean) => {
+    setIsAnalyzing(true);
+    setAnalyzeError(null);
+    setQuizError(null);
+
+    try {
+      const result = await analyzeStudySource(source, preferences);
+      const newId = generateClientId('study');
+      rawSourcesRef.current[newId] = source;
+
+      const now = Date.now();
+      const newSession: StudySession = {
+        id: newId,
+        title: result.title,
+        sourceName: source.fileName,
+        sourceType: source.sourceType,
+        subject: result.subject,
+        level: preferences.level,
+        dialect: preferences.dialect,
+        focus: preferences.focus,
+        targetLanguage: preferences.targetLanguage,
+        fileSizeBytes: source.fileSizeBytes,
+        explanation: result.explanation,
+        translation: result.translation,
+        summaryPoints: result.summaryPoints,
+        keyTerms: result.keyTerms,
+        flashcards: result.flashcards,
+        masteredCardIds: [],
+        quizzes: [],
+        quizCount: 0,
+        bestScorePct: 0,
+        attemptsCount: 0,
+        createdAtMs: now,
+        updatedAtMs: now,
+        isCloudSaved: false,
+      };
+
+      setSessions((prev) => [newSession, ...prev]);
+      setActiveSessionId(newId);
+      setActiveQuizId(null);
+      setWorkspaceTab(preferences.focus === 'translate' ? 'translate' : 'explain');
+      setActiveView('workspace');
+
+      // Save immediately to Firestore if signed in
+      let savedSession = newSession;
+      if (user) {
+        try {
+          await saveStudySessionToCloud(user.uid, newSession);
+          savedSession = { ...newSession, isCloudSaved: true };
+          setSessions((prev) =>
+            prev.map((s) => (s.id === newId ? { ...s, isCloudSaved: true } : s))
+          );
+        } catch (err) {
+          console.error('Cloud auto-save skipped:', err);
+        }
+      }
+
+      // Optionally generate an initial 8-question interactive quiz automatically
+      if (generateQuizAfter) {
+        setIsGeneratingQuiz(true);
+        try {
+          const quizRes = await generateQuizFromStudy({
+            sourceType: 'notes',
+            notesContext: buildNotesContext(savedSession),
+            questionType: 'mixed',
+            difficulty: preferences.level === 'exam' ? 'hard' : 'medium',
+            dialect: preferences.dialect,
+            count: 8,
+          });
+          const quizObj: StudyQuiz = {
+            id: generateClientId('quiz'),
+            sessionId: newId,
+            title: quizRes.quizTitle,
+            difficulty: preferences.level === 'exam' ? 'hard' : 'medium',
+            questionType: 'mixed',
+            questions: quizRes.questions,
+            lastScorePct: 0,
+            lastCorrect: 0,
+            totalQuestions: quizRes.questions.length,
+            createdAtMs: Date.now(),
+          };
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === newId
+                ? {
+                    ...s,
+                    quizzes: [quizObj, ...s.quizzes],
+                    quizCount: s.quizzes.length + 1,
+                    updatedAtMs: Date.now(),
+                  }
+                : s
+            )
+          );
+          setActiveQuizId(quizObj.id);
+          if (user && savedSession.isCloudSaved) {
+            await saveQuizToCloud(user.uid, newId, quizObj);
+            await updateSessionQuizStats(user.uid, newId, 1, 0, 0);
+          }
+        } catch (err) {
+          setQuizError(
+            err instanceof Error
+              ? err.message
+              : 'تم الشرح بنجاح، وتقدر تولّد الأسئلة من تبويب «اختبر نفسك».'
+          );
+        } finally {
+          setIsGeneratingQuiz(false);
+        }
+      }
+    } catch (err) {
+      setAnalyzeError(err instanceof Error ? err.message : 'تعذّر تحليل الملف حاليًا.');
+    } finally {
+      setIsAnalyzing(false);
+    }
   };
 
-  const handleDeleteWeight = (id: string) => {
-    setWeightLog((prev) => prev.filter((item) => item.id !== id));
+  const handleReanalyze = async (next: {
+    level: StudyLevel;
+    dialect: StudyDialect;
+    focus: StudyFocus;
+    targetLanguage: TargetLanguage;
+    customInstructions: string;
+  }) => {
+    if (!activeSession) return;
+    setIsReanalyzing(true);
+    setQuizError(null);
+    try {
+      const originalSource = rawSourcesRef.current[activeSession.id];
+      const sourceToUse: PendingSource = originalSource
+        ? originalSource
+        : {
+            sourceType: 'text',
+            fileName: activeSession.sourceName,
+            mimeType: 'text/plain',
+            rawText: buildNotesContext(activeSession),
+            fileSizeBytes: activeSession.fileSizeBytes,
+          };
+
+      const result = await analyzeStudySource(sourceToUse, next);
+      const updatedSession: StudySession = {
+        ...activeSession,
+        title: result.title || activeSession.title,
+        subject: result.subject || activeSession.subject,
+        level: next.level,
+        dialect: next.dialect,
+        focus: next.focus,
+        targetLanguage: next.targetLanguage,
+        explanation: result.explanation,
+        translation: result.translation,
+        summaryPoints: result.summaryPoints,
+        keyTerms: result.keyTerms,
+        flashcards: result.flashcards.length > 0 ? result.flashcards : activeSession.flashcards,
+        updatedAtMs: Date.now(),
+      };
+
+      setSessions((prev) =>
+        prev.map((s) => (s.id === activeSession.id ? updatedSession : s))
+      );
+      if (next.focus === 'translate') {
+        setWorkspaceTab('translate');
+      } else {
+        setWorkspaceTab('explain');
+      }
+      if (user && updatedSession.isCloudSaved) {
+        await saveStudySessionToCloud(user.uid, updatedSession);
+      }
+    } catch (err) {
+      setQuizError(err instanceof Error ? err.message : 'تعذّر تحديث الشرح الآن.');
+    } finally {
+      setIsReanalyzing(false);
+    }
   };
 
-  const handleToggleMeal = (slot: MealSlotKey) => {
-    setHabits((prev) => ({
-      ...prev,
-      mealsDone: {
-        ...prev.mealsDone,
-        [slot]: !prev.mealsDone[slot],
-      },
-    }));
+  const handleGenerateQuiz = async (params: {
+    questionType: QuizType;
+    difficulty: QuizDifficulty;
+    dialect: StudyDialect;
+    count: number;
+    customFocus: string;
+  }) => {
+    if (!activeSession) return;
+    setIsGeneratingQuiz(true);
+    setQuizError(null);
+
+    try {
+      const quizRes = await generateQuizFromStudy({
+        sourceType: 'notes',
+        notesContext: buildNotesContext(activeSession),
+        questionType: params.questionType,
+        difficulty: params.difficulty,
+        dialect: params.dialect,
+        count: params.count,
+        customFocus: params.customFocus,
+      });
+
+      const newQuiz: StudyQuiz = {
+        id: generateClientId('quiz'),
+        sessionId: activeSession.id,
+        title: quizRes.quizTitle,
+        difficulty: params.difficulty,
+        questionType: params.questionType,
+        questions: quizRes.questions,
+        lastScorePct: 0,
+        lastCorrect: 0,
+        totalQuestions: quizRes.questions.length,
+        createdAtMs: Date.now(),
+      };
+
+      const nextQuizCount = activeSession.quizzes.length + 1;
+      setSessions((prev) =>
+        prev.map((s) =>
+          s.id === activeSession.id
+            ? {
+                ...s,
+                quizzes: [newQuiz, ...s.quizzes],
+                quizCount: nextQuizCount,
+                updatedAtMs: Date.now(),
+              }
+            : s
+        )
+      );
+      setActiveQuizId(newQuiz.id);
+
+      if (user && activeSession.isCloudSaved) {
+        await saveQuizToCloud(user.uid, activeSession.id, newQuiz);
+        await updateSessionQuizStats(
+          user.uid,
+          activeSession.id,
+          nextQuizCount,
+          activeSession.bestScorePct,
+          activeSession.attemptsCount
+        );
+      }
+    } catch (err) {
+      setQuizError(err instanceof Error ? err.message : 'تعذّر توليد الأسئلة الآن.');
+    } finally {
+      setIsGeneratingQuiz(false);
+    }
   };
 
-  const handleToggleExercise = (key: string) => {
-    setHabits((prev) => ({
-      ...prev,
-      exercisesDone: {
-        ...prev.exercisesDone,
-        [key]: !prev.exercisesDone[key],
-      },
-    }));
+  const handleRecordQuizResult = (quizId: string, correct: number, total: number, pct: number) => {
+    if (!activeSession) return;
+    const nextBest = Math.max(activeSession.bestScorePct || 0, pct);
+    const nextAttempts = (activeSession.attemptsCount || 0) + 1;
+    const nextQuizCount = activeSession.quizzes.length;
+
+    setSessions((prev) =>
+      prev.map((s) => {
+        if (s.id !== activeSession.id) return s;
+        return {
+          ...s,
+          bestScorePct: nextBest,
+          attemptsCount: nextAttempts,
+          quizzes: s.quizzes.map((q) =>
+            q.id === quizId
+              ? { ...q, lastScorePct: pct, lastCorrect: correct, totalQuestions: total }
+              : q
+          ),
+          updatedAtMs: Date.now(),
+        };
+      })
+    );
+
+    if (user && activeSession.isCloudSaved) {
+      const targetQuiz = activeSession.quizzes.find((q) => q.id === quizId);
+      if (targetQuiz) {
+        void saveQuizToCloud(user.uid, activeSession.id, {
+          ...targetQuiz,
+          lastScorePct: pct,
+          lastCorrect: correct,
+          totalQuestions: total,
+        });
+      }
+      void updateSessionQuizStats(user.uid, activeSession.id, nextQuizCount, nextBest, nextAttempts);
+    }
   };
 
-  const handleToggleCreatine = () => {
-    setHabits((prev) => ({
-      ...prev,
-      creatineTaken: !prev.creatineTaken,
-    }));
+  const handleToggleCardMastered = (cardId: string) => {
+    if (!activeSession) return;
+    const exists = activeSession.masteredCardIds.includes(cardId);
+    const nextIds = exists
+      ? activeSession.masteredCardIds.filter((id) => id !== cardId)
+      : [...activeSession.masteredCardIds, cardId];
+
+    setSessions((prev) =>
+      prev.map((s) =>
+        s.id === activeSession.id ? { ...s, masteredCardIds: nextIds, updatedAtMs: Date.now() } : s
+      )
+    );
+
+    if (user && activeSession.isCloudSaved) {
+      void updateDeckMastered(user.uid, activeSession.id, nextIds);
+    }
   };
 
-  const handleUpdateWater = (delta: number) => {
-    setHabits((prev) => ({
-      ...prev,
-      waterGlasses: Math.max(0, Math.min(28, prev.waterGlasses + delta)),
-    }));
+  const handleSignIn = async () => {
+    setIsSigningIn(true);
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      console.error('Google Sign-In error:', err);
+      setAuthError('تعذّر تسجيل الدخول حاليًا — تأكد من السماح بالنافذة المنبثقة وجرّب تاني.');
+    } finally {
+      setIsSigningIn(false);
+    }
   };
 
-  const navItems: Array<{ key: ActiveTab; label: string }> = [
-    { key: 'goal', label: 'ملفي وهدفي' },
-    { key: 'nutrition', label: 'النظام الغذائي' },
-    { key: 'workout', label: 'التمارين' },
-    { key: 'coach', label: 'المدرب AI' },
-    { key: 'creatine', label: 'الكرياتين' },
-    { key: 'quran', label: 'التلاوات' },
-  ];
+  const handleSignOut = async () => {
+    try {
+      await signOut(auth);
+      setSessions((prev) => prev.filter((s) => !s.isCloudSaved));
+    } catch (err) {
+      console.error('Sign out error:', err);
+    }
+  };
 
-  const firstName = (profile.name || 'بطل عزم').split(/\s+/)[0] || 'بطل';
+  const handleSaveActiveToCloud = async () => {
+    if (!activeSession) return;
+    if (!user) {
+      await handleSignIn();
+      return;
+    }
+    setIsSavingCloud(true);
+    try {
+      await saveStudySessionToCloud(user.uid, activeSession);
+      for (const q of activeSession.quizzes) {
+        await saveQuizToCloud(user.uid, activeSession.id, q);
+      }
+      setSessions((prev) =>
+        prev.map((s) => (s.id === activeSession.id ? { ...s, isCloudSaved: true } : s))
+      );
+    } catch (err) {
+      console.error('Save to cloud failed:', err);
+    } finally {
+      setIsSavingCloud(false);
+    }
+  };
+
+  const handleDeleteSession = (sessionId: string) => {
+    const target = sessions.find((s) => s.id === sessionId);
+    setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+    delete rawSourcesRef.current[sessionId];
+    if (activeSessionId === sessionId) {
+      setActiveSessionId(null);
+      setActiveQuizId(null);
+    }
+    if (user && target?.isCloudSaved) {
+      void deleteSessionFromCloud(user.uid, sessionId);
+    }
+  };
 
   return (
-    <div dir="rtl" className="flex min-h-screen flex-col bg-[#0D100F] text-[#F5F6F2]">
-      <header className="sticky top-0 z-30 border-b border-[#232B26] bg-[#0D100F]/95">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-4 sm:px-6">
-          <button
-            type="button"
-            onClick={() => setTab('goal')}
-            className="shrink-0 whitespace-nowrap text-xl font-extrabold tracking-tight text-[#F5F6F2]"
-          >
-            عزم
-          </button>
+    <div
+      dir="rtl"
+      className="flex min-h-screen flex-col bg-[#F7F8FA] text-[#111827] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
+    >
+      <StudyHeader
+        activeView={activeView}
+        onNavigate={(view) => {
+          setActiveView(view);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onNewUpload={() => {
+          setAnalyzeError(null);
+          setActiveView('home');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        hasActiveSession={Boolean(activeSession)}
+      />
 
-          <nav
-            className="hidden items-center gap-7 text-sm font-medium text-[#9EA8A1] md:flex"
-            aria-label="الأقسام الرئيسية"
-          >
-            {navItems.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setTab(item.key)}
-                className={`shrink-0 whitespace-nowrap border-b-2 py-1 transition-colors ${
-                  tab === item.key
-                    ? 'border-[#D4F542] font-semibold text-[#F5F6F2]'
-                    : 'border-transparent hover:border-[#3A473E] hover:text-[#F5F6F2]'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#2A352D] bg-[#151A17] px-3 py-2 text-xs font-bold text-[#F5F6F2] transition-colors hover:border-[#D4F542]"
-              aria-label="تعديل بيانات الجسم"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-[#D4F542]" />
-              <span className="hidden sm:inline">بياناتي</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('plans')}
-              className="shrink-0 whitespace-nowrap rounded-lg bg-[#D4F542] px-3.5 py-2 text-xs font-bold text-[#0D100F] transition-colors hover:bg-[#C3E530]"
-            >
-              الباقات
-            </button>
-          </div>
-        </div>
-
-        <nav
-          className="flex items-center justify-between gap-4 overflow-x-auto border-t border-[#232B26] px-4 py-2 text-xs font-semibold text-[#9EA8A1] md:hidden"
-          aria-label="تنقل الهاتف"
-        >
-          {navItems.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setTab(item.key)}
-              className={`shrink-0 whitespace-nowrap pb-0.5 ${
-                tab === item.key ? 'border-b-2 border-[#D4F542] text-[#F5F6F2]' : ''
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-      </header>
-
-      <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-8 sm:px-6 lg:py-10">
-        {tab === 'goal' && (
-          <GoalPlannerView
-            accountName={firstName}
-            profile={profile}
-            plan={plan}
-            weightLog={weightLog}
-            todayWorkoutTitle={todayWorkout.title}
-            gymTime={reminderSettings.gymTime}
-            onChangeProfile={handleChangeProfile}
-            onAddWeight={handleAddWeight}
-            onDeleteWeight={handleDeleteWeight}
-            onGoToSection={setTab}
-            onTriggerArrival={() => setForceOpenArrival(true)}
-            onOpenBodySettings={() => setSettingsOpen(true)}
+      <main className="flex-1">
+        {activeView === 'home' && (
+          <HomeUploadView
+            preferences={preferences}
+            onPreferencesChange={setPreferences}
+            onAnalyze={handleAnalyze}
+            isAnalyzing={isAnalyzing}
+            errorMessage={analyzeError}
+            onClearError={() => setAnalyzeError(null)}
+            recentSessions={sessions}
+            onOpenSession={handleOpenSession}
           />
         )}
 
-        {tab === 'nutrition' && (
-          <NutritionPlanView
-            profile={profile}
-            plan={plan}
-            habits={habits}
-            onChangeProfile={handleChangeProfile}
-            onToggleMeal={handleToggleMeal}
+        {activeView === 'workspace' && (
+          <StudyWorkspaceView
+            session={activeSession}
+            activeTab={workspaceTab}
+            onTabChange={setWorkspaceTab}
+            activeQuiz={activeQuiz}
+            onSelectQuiz={(q) => setActiveQuizId(q?.id || null)}
+            onGenerateQuiz={handleGenerateQuiz}
+            onRecordQuizResult={handleRecordQuizResult}
+            onToggleCardMastered={handleToggleCardMastered}
+            onReanalyze={handleReanalyze}
+            isGeneratingQuiz={isGeneratingQuiz}
+            isReanalyzing={isReanalyzing}
+            quizError={quizError}
+            isDarkMode={isDarkMode}
+            onToggleDarkMode={() => setIsDarkMode((prev) => !prev)}
+            isSignedIn={Boolean(user && authReady)}
+            isSavingCloud={isSavingCloud}
+            onSaveToCloud={() => void handleSaveActiveToCloud()}
+            onGoHome={() => setActiveView('home')}
           />
         )}
 
-        {tab === 'workout' && (
-          <WorkoutSplitView
-            profile={profile}
-            habits={habits}
-            reminderSettings={reminderSettings}
-            workoutStats={workoutStats}
-            autoStartVip={autoStartVip}
-            onClearAutoStartVip={() => setAutoStartVip(false)}
-            onChangeDays={(days) => handleChangeProfile({ daysPerWeek: days })}
-            onChangeGoal={(goal) => handleChangeProfile({ goal })}
-            onChangeLocation={(workoutLocation) => handleChangeProfile({ workoutLocation })}
-            onChangeGender={(gender) => handleChangeProfile({ gender })}
-            onToggleExercise={handleToggleExercise}
-            onUpdateReminder={handleUpdateReminder}
-            onCompleteSession={handleCompleteSession}
-            onTriggerArrivalTest={() => setForceOpenArrival(true)}
-            onGoToGoal={() => setSettingsOpen(true)}
-          />
-        )}
-
-        {tab === 'coach' && <AiCoachView profile={profile} plan={plan} />}
-
-        {tab === 'creatine' && (
-          <CreatineProtocolView
-            profile={profile}
-            plan={plan}
-            habits={habits}
-            onChangeProfile={handleChangeProfile}
-            onToggleCreatineTaken={handleToggleCreatine}
-            onUpdateWater={handleUpdateWater}
-          />
-        )}
-
-        {tab === 'quran' && <QuranRecitationsView />}
-
-        {tab === 'plans' && (
-          <PricingPlansView
-            currentPlanId={currentPlanId}
-            requests={subRequests}
-            onSelectFreePlan={() => {
-              setCurrentPlanId('free');
-              setTab('goal');
+        {activeView === 'quizzes' && (
+          <QuizBankView
+            sessions={sessions}
+            activeSession={activeSession}
+            onSelectSession={(s) => {
+              void handleOpenSession(s, 'quizzes');
             }}
-            onCreateRequest={(req) => {
-              setSubRequests((prev) => [req, ...prev]);
-            }}
+            activeQuiz={activeQuiz}
+            onSelectQuiz={(q) => setActiveQuizId(q?.id || null)}
+            onGenerateQuiz={handleGenerateQuiz}
+            onRecordResult={handleRecordQuizResult}
+            isGenerating={isGeneratingQuiz}
+            errorMessage={quizError}
+            onGoUpload={() => setActiveView('home')}
+          />
+        )}
+
+        {activeView === 'library' && (
+          <LibraryView
+            sessions={sessions}
+            onOpenSession={(s) => void handleOpenSession(s)}
+            onDeleteSession={handleDeleteSession}
+            onGoUpload={() => setActiveView('home')}
+            userEmail={user?.email || null}
+            userName={user?.displayName || null}
+            isSigningIn={isSigningIn}
+            authError={authError}
+            onSignIn={() => void handleSignIn()}
+            onSignOut={() => void handleSignOut()}
           />
         )}
       </main>
 
-      <footer className="border-t border-[#232B26] bg-[#0D100F]">
-        <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-3 px-4 py-6 text-xs text-[#88938B] sm:flex-row sm:px-6">
-          <p>© 2026 عزم · يعمل فورًا وأوفلاين بالكامل وبياناتك محفوظة على جهازك.</p>
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="whitespace-nowrap text-[#CBD3CD] hover:text-[#D4F542]"
-            >
-              تعديل بيانات الجسم
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('plans')}
-              className="whitespace-nowrap font-semibold text-[#D4F542] hover:underline"
-            >
-              الباقات والاشتراكات
-            </button>
-            <PWAInstallButton />
-          </div>
+      <footer className="mt-16 border-t border-[#E5E7EB] bg-white py-6 dark:border-[#232B36] dark:bg-[#0E1116] no-print">
+        <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-2 px-5 text-xs text-[#5B6472] sm:flex-row sm:px-8 dark:text-[#94A3B8]">
+          <span>مُذاكِر — مساحة عربية لترجمة وشرح ملفات الـ PDF وبناء الأسئلة التفاعلية</span>
+          <span>ذاكر بهدوء، افهم بعمق</span>
         </div>
       </footer>
-
-      <GymReminderModal
-        settings={reminderSettings}
-        todayWorkout={todayWorkout}
-        goalLabel={goalLabel}
-        forceOpenArrival={forceOpenArrival}
-        onClearForceArrival={() => setForceOpenArrival(false)}
-        onUpdateSettings={handleUpdateReminder}
-        onConfirmArrivedAndStart={() => {
-          setTab('workout');
-          setAutoStartVip(true);
-        }}
-      />
-
-      {settingsOpen && (
-        <AccountSettingsModal
-          profile={profile}
-          plan={plan}
-          onChangeProfile={handleChangeProfile}
-          onResetAllData={handleResetOnboarding}
-          onOpenPlans={() => setTab('plans')}
-          onClose={() => setSettingsOpen(false)}
-        />
-      )}
-
-      <OfflineNotice />
     </div>
   );
 }
 
-export default function App() {
-  return (
-    <ErrorBoundary>
-      <AzmApp />
-    </ErrorBoundary>
-  );
-}
+export default App;

@@ -13,17 +13,15 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
     function isValidId(id) {
       return id is string
         && id.size() >= 1
         && id.size() <= 128
         && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function isValidDateId(id) {
-      return id is string
-        && id.size() == 10
-        && id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
 
     function incoming() {
@@ -39,108 +37,96 @@ service cloud.firestore {
     }
 
     // ---------- Validation Blueprints ----------
-    function isValidReminderSettings(r) {
-      return r is map
-        && r.keys().hasAll([
-          'enabled', 'gymTime', 'leadMinutes', 'activeDays',
-          'soundEnabled', 'lastPreNotifiedDate', 'lastArrivalShownDate',
-          'lastCheckedInDate', 'snoozeUntilMs'
-        ])
-        && r.keys().hasOnly([
-          'enabled', 'gymTime', 'leadMinutes', 'activeDays',
-          'soundEnabled', 'lastPreNotifiedDate', 'lastArrivalShownDate',
-          'lastCheckedInDate', 'snoozeUntilMs'
-        ])
-        && r.enabled is bool
-        && r.gymTime is string && r.gymTime.size() == 5 && r.gymTime.matches('^[0-2][0-9]:[0-5][0-9]$')
-        && r.leadMinutes is number && r.leadMinutes in [15, 30, 45, 60]
-        && r.activeDays is list && r.activeDays.size() <= 7
-        && (r.activeDays.size() == 0 || (r.activeDays[0] is number && r.activeDays[0] >= 0 && r.activeDays[0] <= 6))
-        && r.soundEnabled is bool
-        && r.lastPreNotifiedDate is string && r.lastPreNotifiedDate.size() <= 10
-        && r.lastArrivalShownDate is string && r.lastArrivalShownDate.size() <= 10
-        && r.lastCheckedInDate is string && r.lastCheckedInDate.size() <= 10
-        && (r.snoozeUntilMs == null || r.snoozeUntilMs is number);
-    }
-
-    function isValidWorkoutStats(s) {
-      return s is map
-        && s.keys().hasAll(['totalSessions', 'totalMinutes', 'streakDays', 'lastCompletedDate'])
-        && s.keys().hasOnly(['totalSessions', 'totalMinutes', 'streakDays', 'lastCompletedDate'])
-        && s.totalSessions is number && s.totalSessions >= 0 && s.totalSessions <= 100000
-        && s.totalMinutes is number && s.totalMinutes >= 0 && s.totalMinutes <= 5000000
-        && s.streakDays is number && s.streakDays >= 0 && s.streakDays <= 10000
-        && (s.lastCompletedDate == null || (s.lastCompletedDate is string && s.lastCompletedDate.size() == 10));
-    }
-
-    function isValidUserProfile(data, userId) {
+    function isValidStudyUser(data, userId) {
       return data.keys().hasAll([
-          'ownerId', 'email', 'name', 'gender', 'age', 'heightCm',
-          'currentWeightKg', 'targetWeightKg', 'activity', 'goal',
-          'daysPerWeek', 'useCreatine', 'creatineMode', 'onboardingComplete',
-          'reminderSettings', 'workoutStats', 'createdAt', 'updatedAt'
+          'ownerId', 'email', 'name', 'defaultLevel', 'defaultDialect', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'email', 'name', 'gender', 'age', 'heightCm',
-          'currentWeightKg', 'targetWeightKg', 'activity', 'goal',
-          'daysPerWeek', 'useCreatine', 'creatineMode', 'onboardingComplete',
-          'reminderSettings', 'workoutStats', 'createdAt', 'updatedAt'
+          'ownerId', 'email', 'name', 'defaultLevel', 'defaultDialect', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
-        && data.gender in ['male', 'female']
-        && data.age is number && data.age >= 14 && data.age <= 90
-        && data.heightCm is number && data.heightCm >= 120 && data.heightCm <= 230
-        && data.currentWeightKg is number && data.currentWeightKg >= 35 && data.currentWeightKg <= 250
-        && data.targetWeightKg is number && data.targetWeightKg >= 35 && data.targetWeightKg <= 250
-        && data.activity in ['sedentary', 'light', 'moderate', 'active', 'athlete']
-        && data.goal in ['cut', 'recomp', 'bulk', 'athletic']
-        && data.daysPerWeek is number && data.daysPerWeek in [3, 4, 5, 6]
-        && data.useCreatine is bool
-        && data.creatineMode in ['maintenance', 'loading']
-        && data.onboardingComplete is bool
-        && isValidReminderSettings(data.reminderSettings)
-        && isValidWorkoutStats(data.workoutStats)
+        && data.defaultLevel in ['simple', 'highschool', 'university', 'exam']
+        && data.defaultDialect in ['egyptian', 'arabic', 'examples', 'academic']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    function isValidWeightEntry(data, userId) {
-      return data.keys().hasAll(['ownerId', 'date', 'weightKg', 'createdAt'])
-        && data.keys().hasOnly(['ownerId', 'date', 'weightKg', 'createdAt'])
-        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
-        && data.date is string && data.date.size() == 10 && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && data.weightKg is number && data.weightKg >= 35 && data.weightKg <= 250
-        && data.createdAt is timestamp;
-    }
-
-    function isValidMealsDone(m) {
-      return m is map
-        && m.keys().hasAll(['breakfast', 'lunch', 'snack', 'dinner'])
-        && m.keys().hasOnly(['breakfast', 'lunch', 'snack', 'dinner'])
-        && m.breakfast is bool
-        && m.lunch is bool
-        && m.snack is bool
-        && m.dinner is bool;
-    }
-
-    function isValidDailyHabit(data, userId, dateId) {
+    function isValidStudySession(data, userId) {
       return data.keys().hasAll([
-          'ownerId', 'date', 'waterGlasses', 'creatineTaken',
-          'mealsDone', 'exercisesDoneKeys', 'createdAt', 'updatedAt'
+          'ownerId', 'title', 'sourceName', 'sourceType', 'subject',
+          'level', 'dialect', 'focus', 'targetLanguage', 'fileSizeBytes',
+          'explanation', 'translation', 'summaryPoints', 'keyTerms',
+          'quizCount', 'bestScorePct', 'attemptsCount', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'date', 'waterGlasses', 'creatineTaken',
-          'mealsDone', 'exercisesDoneKeys', 'createdAt', 'updatedAt'
+          'ownerId', 'title', 'sourceName', 'sourceType', 'subject',
+          'level', 'dialect', 'focus', 'targetLanguage', 'fileSizeBytes',
+          'explanation', 'translation', 'summaryPoints', 'keyTerms',
+          'quizCount', 'bestScorePct', 'attemptsCount', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
-        && data.date is string && data.date == dateId && isValidDateId(data.date)
-        && data.waterGlasses is number && data.waterGlasses >= 0 && data.waterGlasses <= 40
-        && data.creatineTaken is bool
-        && isValidMealsDone(data.mealsDone)
-        && data.exercisesDoneKeys is list && data.exercisesDoneKeys.size() <= 60
-        && (data.exercisesDoneKeys.size() == 0 || (data.exercisesDoneKeys[0] is string && data.exercisesDoneKeys[0].size() <= 64))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.sourceName is string && data.sourceName.size() >= 1 && data.sourceName.size() <= 180
+        && data.sourceType in ['pdf', 'text', 'image']
+        && data.subject is string && data.subject.size() <= 80
+        && data.level in ['simple', 'highschool', 'university', 'exam']
+        && data.dialect in ['egyptian', 'arabic', 'examples', 'academic']
+        && data.focus in ['explain', 'translate', 'simplify', 'formulas']
+        && data.targetLanguage in ['ar', 'en', 'bilingual']
+        && data.fileSizeBytes is number && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 30000000
+        && data.explanation is string && data.explanation.size() <= 120000
+        && data.translation is string && data.translation.size() <= 120000
+        && data.summaryPoints is list && data.summaryPoints.size() <= 30
+        && (data.summaryPoints.size() == 0 || (data.summaryPoints[0] is string && data.summaryPoints[0].size() <= 600))
+        && data.keyTerms is list && data.keyTerms.size() <= 40
+        && (data.keyTerms.size() == 0 || data.keyTerms[0] is map)
+        && data.quizCount is number && data.quizCount >= 0 && data.quizCount <= 100
+        && data.bestScorePct is number && data.bestScorePct >= 0 && data.bestScorePct <= 100
+        && data.attemptsCount is number && data.attemptsCount >= 0 && data.attemptsCount <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyQuiz(data, userId, sessionId) {
+      return data.keys().hasAll([
+          'ownerId', 'sessionId', 'title', 'difficulty', 'questionType',
+          'questions', 'lastScorePct', 'lastCorrect', 'totalQuestions',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'sessionId', 'title', 'difficulty', 'questionType',
+          'questions', 'lastScorePct', 'lastCorrect', 'totalQuestions',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.sessionId is string && data.sessionId == sessionId && isValidId(data.sessionId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.difficulty in ['easy', 'medium', 'hard']
+        && data.questionType in ['mixed', 'mcq', 'truefalse', 'short']
+        && data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 30
+        && data.questions[0] is map
+        && data.lastScorePct is number && data.lastScorePct >= 0 && data.lastScorePct <= 100
+        && data.lastCorrect is number && data.lastCorrect >= 0 && data.lastCorrect <= 30
+        && data.totalQuestions is number && data.totalQuestions >= 1 && data.totalQuestions <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyDeck(data, userId, sessionId) {
+      return data.keys().hasAll([
+          'ownerId', 'sessionId', 'cards', 'masteredIds', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'sessionId', 'cards', 'masteredIds', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.sessionId is string && data.sessionId == sessionId && isValidId(data.sessionId)
+        && data.cards is list && data.cards.size() <= 40
+        && (data.cards.size() == 0 || data.cards[0] is map)
+        && data.masteredIds is list && data.masteredIds.size() <= 40
+        && (data.masteredIds.size() == 0 || (data.masteredIds[0] is string && data.masteredIds[0].size() <= 64))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -151,86 +137,140 @@ service cloud.firestore {
       allow list: if false;
 
       allow create: if isOwner(userId)
+        && isVerified()
         && isValidId(userId)
-        && isValidUserProfile(incoming(), userId)
+        && isValidStudyUser(incoming(), userId)
         && incoming().email == request.auth.token.email
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
       allow update: if (
         isOwner(userId)
+        && isVerified()
         && isValidId(userId)
-        && isValidUserProfile(incoming(), userId)
+        && isValidStudyUser(incoming(), userId)
         && incoming().ownerId == existing().ownerId
         && incoming().email == existing().email
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          // Action: Update body measurements / goal / onboarding
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'gender', 'age', 'heightCm', 'currentWeightKg', 'targetWeightKg',
-            'activity', 'goal', 'daysPerWeek', 'useCreatine', 'creatineMode',
-            'onboardingComplete', 'updatedAt'
-          ])
-          // Action: Update daily gym reminder preferences
-          || incoming().diff(existing()).affectedKeys().hasOnly([
-            'reminderSettings', 'updatedAt'
-          ])
-          // Action: Update VIP workout session stats
-          || incoming().diff(existing()).affectedKeys().hasOnly([
-            'workoutStats', 'updatedAt'
-          ])
-        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'defaultLevel', 'defaultDialect', 'updatedAt'
+        ])
       );
 
       allow delete: if false;
 
-      // ---------- Weight History Subcollection ----------
-      match /weights/{weightId} {
-        allow get: if isOwner(userId) && isValidId(userId) && isValidId(weightId);
+      // ---------- Study Sessions Subcollection ----------
+      match /sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(sessionId);
         allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
 
         allow create: if isOwner(userId)
+          && isVerified()
           && isValidId(userId)
-          && isValidId(weightId)
-          && exists(/databases/$(database)/documents/users/$(userId))
-          && isValidWeightEntry(incoming(), userId)
-          && incoming().createdAt == request.time;
-
-        allow update: if false;
-
-        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(weightId);
-      }
-
-      // ---------- Daily Habits Subcollection ----------
-      match /dailyHabits/{dateId} {
-        allow get: if isOwner(userId) && isValidId(userId) && isValidDateId(dateId);
-        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
-
-        allow create: if isOwner(userId)
-          && isValidId(userId)
-          && isValidDateId(dateId)
-          && exists(/databases/$(database)/documents/users/$(userId))
-          && isValidDailyHabit(incoming(), userId, dateId)
+          && isValidId(sessionId)
+          && isValidStudySession(incoming(), userId)
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
 
         allow update: if (
           isOwner(userId)
+          && isVerified()
           && isValidId(userId)
-          && isValidDateId(dateId)
-          && exists(/databases/$(database)/documents/users/$(userId))
-          && isValidDailyHabit(incoming(), userId, dateId)
+          && isValidId(sessionId)
+          && isValidStudySession(incoming(), userId)
           && incoming().ownerId == existing().ownerId
-          && incoming().date == existing().date
+          && incoming().sourceName == existing().sourceName
+          && incoming().sourceType == existing().sourceType
+          && incoming().fileSizeBytes == existing().fileSizeBytes
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly([
-            'waterGlasses', 'creatineTaken', 'mealsDone', 'exercisesDoneKeys', 'updatedAt'
-          ])
+          && (
+            // Action: Update generated explanation, translation, or study preferences
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'subject', 'level', 'dialect', 'focus', 'targetLanguage',
+              'explanation', 'translation', 'summaryPoints', 'keyTerms', 'updatedAt'
+            ])
+            // Action: Record quiz attempt summary stats
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'quizCount', 'bestScorePct', 'attemptsCount', 'updatedAt'
+            ])
+          )
         );
 
-        allow delete: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(sessionId);
+
+        // ---------- Quizzes Subcollection ----------
+        match /quizzes/{quizId} {
+          allow get: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) && isValidId(quizId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+          allow create: if isOwner(userId)
+            && isVerified()
+            && isValidId(userId)
+            && isValidId(sessionId)
+            && isValidId(quizId)
+            && isValidStudyQuiz(incoming(), userId, sessionId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId));
+
+          allow update: if (
+            isOwner(userId)
+            && isVerified()
+            && isValidId(userId)
+            && isValidId(sessionId)
+            && isValidId(quizId)
+            && isValidStudyQuiz(incoming(), userId, sessionId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().sessionId == existing().sessionId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastScorePct', 'lastCorrect', 'updatedAt'
+            ])
+            && exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId))
+          );
+
+          allow delete: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) && isValidId(quizId);
+        }
+
+        // ---------- Flashcard Decks Subcollection ----------
+        match /decks/{deckId} {
+          allow get: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) && isValidId(deckId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+          allow create: if isOwner(userId)
+            && isVerified()
+            && isValidId(userId)
+            && isValidId(sessionId)
+            && isValidId(deckId)
+            && isValidStudyDeck(incoming(), userId, sessionId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId));
+
+          allow update: if (
+            isOwner(userId)
+            && isVerified()
+            && isValidId(userId)
+            && isValidId(sessionId)
+            && isValidId(deckId)
+            && isValidStudyDeck(incoming(), userId, sessionId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().sessionId == existing().sessionId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['masteredIds', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['cards', 'masteredIds', 'updatedAt'])
+            )
+            && exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId))
+          );
+
+          allow delete: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) && isValidId(deckId);
+        }
       }
     }
   }

@@ -1,4 +1,3 @@
-import type { User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -6,354 +5,381 @@ import {
   getDoc,
   getDocs,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
+  type Timestamp,
 } from 'firebase/firestore';
-import {
-  DEFAULT_PROFILE,
-  DEFAULT_REMINDER_SETTINGS,
-  DEFAULT_WORKOUT_STATS,
-  defaultHabits,
-  todayIso,
-  type DailyHabits,
-  type GymReminderSettings,
-  type MealSlotKey,
-  type UserProfile,
-  type WeightEntry,
-  type WorkoutStats,
-} from '../data/fitness';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import type {
+  Flashcard,
+  StudyDialect,
+  StudyLevel,
+  StudyQuiz,
+  StudySession,
+} from '../types';
 
-export interface HydratedUserData {
-  profile: UserProfile;
-  onboardingComplete: boolean;
-  reminderSettings: GymReminderSettings;
-  workoutStats: WorkoutStats;
-  weightLog: WeightEntry[];
-  habits: DailyHabits;
-  habitsDocExists: boolean;
+function clampStr(val: string, maxLen: number): string {
+  return (val || '').trim().slice(0, maxLen);
 }
 
-function clamp(val: number, min: number, max: number): number {
-  if (!Number.isFinite(val)) return min;
-  return Math.min(max, Math.max(min, val));
-}
-
-function sanitizeReminder(r: GymReminderSettings): GymReminderSettings {
-  const validTime = /^[0-2][0-9]:[0-5][0-9]$/.test(r.gymTime) ? r.gymTime : '18:00';
-  const validLead: 15 | 30 | 45 | 60 =
-    r.leadMinutes === 15 || r.leadMinutes === 30 || r.leadMinutes === 45 || r.leadMinutes === 60
-      ? r.leadMinutes
-      : 30;
-  const days = Array.isArray(r.activeDays)
-    ? r.activeDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).slice(0, 7)
-    : [6, 0, 1, 2, 3, 4];
-
-  return {
-    enabled: Boolean(r.enabled),
-    gymTime: validTime,
-    leadMinutes: validLead,
-    activeDays: days,
-    soundEnabled: Boolean(r.soundEnabled),
-    lastPreNotifiedDate: String(r.lastPreNotifiedDate || '').slice(0, 10),
-    lastArrivalShownDate: String(r.lastArrivalShownDate || '').slice(0, 10),
-    lastCheckedInDate: String(r.lastCheckedInDate || '').slice(0, 10),
-    snoozeUntilMs: typeof r.snoozeUntilMs === 'number' ? r.snoozeUntilMs : null,
-  };
-}
-
-function sanitizeStats(s: WorkoutStats): WorkoutStats {
-  return {
-    totalSessions: Math.round(clamp(s.totalSessions, 0, 100000)),
-    totalMinutes: Math.round(clamp(s.totalMinutes, 0, 5000000)),
-    streakDays: Math.round(clamp(s.streakDays, 0, 10000)),
-    lastCompletedDate:
-      s.lastCompletedDate && /^\d{4}-\d{2}-\d{2}$/.test(s.lastCompletedDate)
-        ? s.lastCompletedDate
-        : null,
-  };
-}
-
-function sanitizeProfileFields(p: UserProfile) {
-  const safeName = (p.name || 'بطل عزم').trim().slice(0, 80) || 'بطل عزم';
-  const validDays: 3 | 4 | 5 | 6 =
-    p.daysPerWeek === 3 || p.daysPerWeek === 4 || p.daysPerWeek === 5 || p.daysPerWeek === 6
-      ? p.daysPerWeek
-      : 4;
-  return {
-    name: safeName,
-    gender: p.gender === 'female' ? 'female' : 'male',
-    age: Math.round(clamp(p.age, 14, 90)),
-    heightCm: Math.round(clamp(p.heightCm, 120, 230)),
-    currentWeightKg: Number(clamp(p.currentWeightKg, 35, 250).toFixed(1)),
-    targetWeightKg: Number(clamp(p.targetWeightKg, 35, 250).toFixed(1)),
-    activity: ['sedentary', 'light', 'moderate', 'active', 'athlete'].includes(p.activity)
-      ? p.activity
-      : 'moderate',
-    goal: ['cut', 'recomp', 'bulk', 'athletic'].includes(p.goal) ? p.goal : 'recomp',
-    daysPerWeek: validDays,
-    useCreatine: Boolean(p.useCreatine),
-    creatineMode: p.creatineMode === 'loading' ? 'loading' : 'maintenance',
-  };
-}
-
-export async function loadOrCreateUserWorkspace(user: User): Promise<HydratedUserData> {
-  const uid = user.uid;
-  const userPath = `users/${uid}`;
-  let profileSnap;
-
-  try {
-    profileSnap = await getDoc(doc(db, 'users', uid));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, userPath);
+function toMs(val: unknown): number {
+  if (!val) return Date.now();
+  if (typeof val === 'number') return val;
+  if (typeof (val as Timestamp)?.toMillis === 'function') {
+    return (val as Timestamp).toMillis();
   }
+  return Date.now();
+}
 
-  let profile: UserProfile;
-  let onboardingComplete = false;
-  let reminderSettings: GymReminderSettings = DEFAULT_REMINDER_SETTINGS;
-  let workoutStats: WorkoutStats = DEFAULT_WORKOUT_STATS;
-
-  if (!profileSnap.exists()) {
-    const initialName = (user.displayName || user.email?.split('@')[0] || 'بطل عزم')
-      .trim()
-      .slice(0, 80);
-    const initialEmail = (user.email || '').trim().toLowerCase().slice(0, 200);
-    const safeProfile = sanitizeProfileFields({ ...DEFAULT_PROFILE, name: initialName });
-
-    try {
-      await setDoc(doc(db, 'users', uid), {
-        ownerId: uid,
-        email: initialEmail,
-        ...safeProfile,
-        onboardingComplete: false,
-        reminderSettings: sanitizeReminder(DEFAULT_REMINDER_SETTINGS),
-        workoutStats: sanitizeStats(DEFAULT_WORKOUT_STATS),
+export async function ensureUserProfile(user: {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+}): Promise<void> {
+  if (!user.email) return;
+  const userPath = `users/${user.uid}`;
+  const ref = doc(db, 'users', user.uid);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ownerId: user.uid,
+        email: clampStr(user.email, 200),
+        name: clampStr(user.displayName || user.email.split('@')[0] || 'طالب', 80),
+        defaultLevel: 'highschool' as StudyLevel,
+        defaultDialect: 'egyptian' as StudyDialect,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, userPath);
     }
-
-    profile = { ...DEFAULT_PROFILE, ...safeProfile } as UserProfile;
-    onboardingComplete = false;
-  } else {
-    const data = profileSnap.data();
-    profile = {
-      name: String(data.name || user.displayName || 'بطل عزم'),
-      gender: data.gender === 'female' ? 'female' : 'male',
-      age: Number(data.age ?? DEFAULT_PROFILE.age),
-      heightCm: Number(data.heightCm ?? DEFAULT_PROFILE.heightCm),
-      currentWeightKg: Number(data.currentWeightKg ?? DEFAULT_PROFILE.currentWeightKg),
-      targetWeightKg: Number(data.targetWeightKg ?? DEFAULT_PROFILE.targetWeightKg),
-      activity: data.activity ?? DEFAULT_PROFILE.activity,
-      goal: data.goal ?? DEFAULT_PROFILE.goal,
-      workoutLocation: data.workoutLocation === 'home' ? 'home' : 'gym',
-      daysPerWeek: ([3, 4, 5, 6].includes(data.daysPerWeek)
-        ? data.daysPerWeek
-        : DEFAULT_PROFILE.daysPerWeek) as 3 | 4 | 5 | 6,
-      useCreatine: Boolean(data.useCreatine ?? DEFAULT_PROFILE.useCreatine),
-      creatineMode: data.creatineMode === 'loading' ? 'loading' : 'maintenance',
-      hasMedicalCondition: Boolean(data.hasMedicalCondition ?? false),
-    };
-    onboardingComplete = Boolean(data.onboardingComplete);
-    reminderSettings = sanitizeReminder(
-      (data.reminderSettings as GymReminderSettings) ?? DEFAULT_REMINDER_SETTINGS
-    );
-    workoutStats = sanitizeStats(
-      (data.workoutStats as WorkoutStats) ?? DEFAULT_WORKOUT_STATS
-    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, userPath);
   }
+}
 
-  // Load weight history (scoped query matching allow list rule)
-  const weightsPath = `users/${uid}/weights`;
-  let weightLog: WeightEntry[] = [];
+export async function fetchUserSessions(uid: string): Promise<StudySession[]> {
+  const path = `users/${uid}/sessions`;
   try {
-    const wq = query(
-      collection(db, weightsPath),
+    const q = query(
+      collection(db, 'users', uid, 'sessions'),
       where('ownerId', '==', uid),
-      limit(120)
+      orderBy('updatedAt', 'desc'),
+      limit(30)
     );
-    const wSnap = await getDocs(wq);
-    weightLog = wSnap.docs
-      .map((d) => ({
+    const snap = await getDocs(q);
+
+    const sessions: StudySession[] = [];
+    for (const d of snap.docs) {
+      const data = d.data();
+      sessions.push({
         id: d.id,
-        date: String(d.data().date || todayIso()),
-        weightKg: Number(d.data().weightKg || profile.currentWeightKg),
-      }))
-      .sort((a, b) => a.date.localeCompare(b.date));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, weightsPath);
-  }
-
-  // Load today's habits document
-  const today = todayIso();
-  const habitPath = `users/${uid}/dailyHabits/${today}`;
-  let habits = defaultHabits();
-  let habitsDocExists = false;
-  try {
-    const hSnap = await getDoc(doc(db, 'users', uid, 'dailyHabits', today));
-    if (hSnap.exists()) {
-      habitsDocExists = true;
-      const hd = hSnap.data();
-      const mealsRaw = (hd.mealsDone || {}) as Partial<Record<MealSlotKey, boolean>>;
-      const keys = Array.isArray(hd.exercisesDoneKeys)
-        ? (hd.exercisesDoneKeys as string[])
-        : [];
-      const exercisesDone: Record<string, boolean> = {};
-      for (const k of keys) {
-        if (typeof k === 'string') exercisesDone[k] = true;
-      }
-      habits = {
-        date: today,
-        waterGlasses: Number(hd.waterGlasses ?? 0),
-        creatineTaken: Boolean(hd.creatineTaken),
-        mealsDone: {
-          breakfast: Boolean(mealsRaw.breakfast),
-          lunch: Boolean(mealsRaw.lunch),
-          snack: Boolean(mealsRaw.snack),
-          dinner: Boolean(mealsRaw.dinner),
-        },
-        exercisesDone,
-      };
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, habitPath);
-  }
-
-  return {
-    profile,
-    onboardingComplete,
-    reminderSettings,
-    workoutStats,
-    weightLog,
-    habits,
-    habitsDocExists,
-  };
-}
-
-export async function updateBodyProfileInFirestore(
-  uid: string,
-  profile: UserProfile,
-  onboardingComplete: boolean
-): Promise<void> {
-  const path = `users/${uid}`;
-  try {
-    await updateDoc(doc(db, 'users', uid), {
-      ...sanitizeProfileFields(profile),
-      onboardingComplete: Boolean(onboardingComplete),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function updateReminderSettingsInFirestore(
-  uid: string,
-  settings: GymReminderSettings
-): Promise<void> {
-  const path = `users/${uid}`;
-  try {
-    await updateDoc(doc(db, 'users', uid), {
-      reminderSettings: sanitizeReminder(settings),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function updateWorkoutStatsInFirestore(
-  uid: string,
-  stats: WorkoutStats
-): Promise<void> {
-  const path = `users/${uid}`;
-  try {
-    await updateDoc(doc(db, 'users', uid), {
-      workoutStats: sanitizeStats(stats),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function addWeightEntryInFirestore(
-  uid: string,
-  entry: WeightEntry
-): Promise<void> {
-  const safeId = entry.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || `w-${Date.now()}`;
-  const path = `users/${uid}/weights/${safeId}`;
-  try {
-    await setDoc(doc(db, 'users', uid, 'weights', safeId), {
-      ownerId: uid,
-      date: /^\d{4}-\d{2}-\d{2}$/.test(entry.date) ? entry.date : todayIso(),
-      weightKg: Number(clamp(entry.weightKg, 35, 250).toFixed(1)),
-      createdAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function deleteWeightEntryInFirestore(
-  uid: string,
-  weightId: string
-): Promise<void> {
-  const safeId = weightId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
-  const path = `users/${uid}/weights/${safeId}`;
-  try {
-    await deleteDoc(doc(db, 'users', uid, 'weights', safeId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-export async function saveDailyHabitsInFirestore(
-  uid: string,
-  habits: DailyHabits,
-  existsAlready: boolean
-): Promise<void> {
-  const dateId = /^\d{4}-\d{2}-\d{2}$/.test(habits.date) ? habits.date : todayIso();
-  const path = `users/${uid}/dailyHabits/${dateId}`;
-  const exercisesDoneKeys = Object.entries(habits.exercisesDone)
-    .filter(([, done]) => Boolean(done))
-    .map(([key]) => key.slice(0, 64))
-    .slice(0, 60);
-
-  const payload = {
-    waterGlasses: Math.round(clamp(habits.waterGlasses, 0, 40)),
-    creatineTaken: Boolean(habits.creatineTaken),
-    mealsDone: {
-      breakfast: Boolean(habits.mealsDone.breakfast),
-      lunch: Boolean(habits.mealsDone.lunch),
-      snack: Boolean(habits.mealsDone.snack),
-      dinner: Boolean(habits.mealsDone.dinner),
-    },
-    exercisesDoneKeys,
-    updatedAt: serverTimestamp(),
-  };
-
-  try {
-    if (existsAlready) {
-      await updateDoc(doc(db, 'users', uid, 'dailyHabits', dateId), payload);
-    } else {
-      await setDoc(doc(db, 'users', uid, 'dailyHabits', dateId), {
-        ownerId: uid,
-        date: dateId,
-        ...payload,
-        createdAt: serverTimestamp(),
+        title: String(data.title || 'جلسة مذاكرة'),
+        sourceName: String(data.sourceName || 'ملف'),
+        sourceType: data.sourceType === 'pdf' || data.sourceType === 'image' ? data.sourceType : 'text',
+        subject: String(data.subject || ''),
+        level: data.level || 'highschool',
+        dialect: data.dialect || 'egyptian',
+        focus: data.focus || 'explain',
+        targetLanguage: data.targetLanguage || 'ar',
+        fileSizeBytes: Number(data.fileSizeBytes || 0),
+        explanation: String(data.explanation || ''),
+        translation: String(data.translation || ''),
+        summaryPoints: Array.isArray(data.summaryPoints) ? data.summaryPoints : [],
+        keyTerms: Array.isArray(data.keyTerms) ? data.keyTerms : [],
+        flashcards: [],
+        masteredCardIds: [],
+        quizzes: [],
+        quizCount: Number(data.quizCount || 0),
+        bestScorePct: Number(data.bestScorePct || 0),
+        attemptsCount: Number(data.attemptsCount || 0),
+        createdAtMs: toMs(data.createdAt),
+        updatedAtMs: toMs(data.updatedAt),
+        isCloudSaved: true,
       });
     }
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      existsAlready ? OperationType.UPDATE : OperationType.CREATE,
-      path
+    return sessions;
+  } catch (err) {
+    // Fallback without orderBy if composite index isn't built yet
+    try {
+      const qFallback = query(
+        collection(db, 'users', uid, 'sessions'),
+        where('ownerId', '==', uid),
+        limit(30)
+      );
+      const snap = await getDocs(qFallback);
+      const sessions: StudySession[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            title: String(data.title || 'جلسة مذاكرة'),
+            sourceName: String(data.sourceName || 'ملف'),
+            sourceType: (data.sourceType === 'pdf' || data.sourceType === 'image'
+              ? data.sourceType
+              : 'text') as StudySession['sourceType'],
+            subject: String(data.subject || ''),
+            level: (data.level || 'highschool') as StudySession['level'],
+            dialect: (data.dialect || 'egyptian') as StudySession['dialect'],
+            focus: (data.focus || 'explain') as StudySession['focus'],
+            targetLanguage: (data.targetLanguage || 'ar') as StudySession['targetLanguage'],
+            fileSizeBytes: Number(data.fileSizeBytes || 0),
+            explanation: String(data.explanation || ''),
+            translation: String(data.translation || ''),
+            summaryPoints: Array.isArray(data.summaryPoints) ? data.summaryPoints : [],
+            keyTerms: Array.isArray(data.keyTerms) ? data.keyTerms : [],
+            flashcards: [],
+            masteredCardIds: [],
+            quizzes: [],
+            quizCount: Number(data.quizCount || 0),
+            bestScorePct: Number(data.bestScorePct || 0),
+            attemptsCount: Number(data.attemptsCount || 0),
+            createdAtMs: toMs(data.createdAt),
+            updatedAtMs: toMs(data.updatedAt),
+            isCloudSaved: true,
+          };
+        })
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      return sessions;
+    } catch (fallbackErr) {
+      handleFirestoreError(fallbackErr || err, OperationType.LIST, path);
+    }
+  }
+}
+
+export async function loadSessionChildren(
+  uid: string,
+  sessionId: string
+): Promise<{ quizzes: StudyQuiz[]; flashcards: Flashcard[]; masteredCardIds: string[] }> {
+  const quizzesPath = `users/${uid}/sessions/${sessionId}/quizzes`;
+  const decksPath = `users/${uid}/sessions/${sessionId}/decks/main`;
+  let quizzes: StudyQuiz[] = [];
+  let flashcards: Flashcard[] = [];
+  let masteredCardIds: string[] = [];
+
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'sessions', sessionId, 'quizzes'),
+      where('ownerId', '==', uid),
+      limit(20)
     );
+    const snap = await getDocs(q);
+    quizzes = snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          sessionId: String(data.sessionId || sessionId),
+          title: String(data.title || 'اختبار'),
+          difficulty: data.difficulty || 'medium',
+          questionType: data.questionType || 'mixed',
+          questions: Array.isArray(data.questions) ? data.questions : [],
+          lastScorePct: Number(data.lastScorePct || 0),
+          lastCorrect: Number(data.lastCorrect || 0),
+          totalQuestions: Number(data.totalQuestions || 1),
+          createdAtMs: toMs(data.createdAt),
+        } as StudyQuiz;
+      })
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, quizzesPath);
+  }
+
+  try {
+    const deckSnap = await getDoc(doc(db, 'users', uid, 'sessions', sessionId, 'decks', 'main'));
+    if (deckSnap.exists()) {
+      const data = deckSnap.data();
+      flashcards = Array.isArray(data.cards) ? data.cards : [];
+      masteredCardIds = Array.isArray(data.masteredIds) ? data.masteredIds : [];
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, decksPath);
+  }
+
+  return { quizzes, flashcards, masteredCardIds };
+}
+
+export async function saveStudySessionToCloud(
+  uid: string,
+  session: StudySession
+): Promise<void> {
+  const sessionPath = `users/${uid}/sessions/${session.id}`;
+  const ref = doc(db, 'users', uid, 'sessions', session.id);
+
+  const payload = {
+    ownerId: uid,
+    title: clampStr(session.title || 'جلسة مذاكرة', 160),
+    sourceName: clampStr(session.sourceName || 'ملف', 180),
+    sourceType: session.sourceType,
+    subject: clampStr(session.subject || '', 80),
+    level: session.level,
+    dialect: session.dialect,
+    focus: session.focus,
+    targetLanguage: session.targetLanguage,
+    fileSizeBytes: Math.max(0, Math.min(30000000, Number(session.fileSizeBytes || 0))),
+    explanation: clampStr(session.explanation, 118000),
+    translation: clampStr(session.translation, 118000),
+    summaryPoints: (session.summaryPoints || []).slice(0, 30).map((p) => clampStr(p, 590)),
+    keyTerms: (session.keyTerms || []).slice(0, 40).map((k) => ({
+      term: clampStr(k.term, 150),
+      meaning: clampStr(k.meaning, 500),
+    })),
+    quizCount: Math.max(0, Math.min(100, session.quizzes.length || session.quizCount || 0)),
+    bestScorePct: Math.max(0, Math.min(100, session.bestScorePct || 0)),
+    attemptsCount: Math.max(0, Math.min(10000, session.attemptsCount || 0)),
+  };
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (!existingSnap.exists()) {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        title: payload.title,
+        subject: payload.subject,
+        level: payload.level,
+        dialect: payload.dialect,
+        focus: payload.focus,
+        targetLanguage: payload.targetLanguage,
+        explanation: payload.explanation,
+        translation: payload.translation,
+        summaryPoints: payload.summaryPoints,
+        keyTerms: payload.keyTerms,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    // Save flashcard deck
+    if (session.flashcards.length > 0) {
+      const deckRef = doc(db, 'users', uid, 'sessions', session.id, 'decks', 'main');
+      const deckSnap = await getDoc(deckRef);
+      const deckCards = session.flashcards.slice(0, 40).map((c) => ({
+        id: clampStr(c.id, 64),
+        front: clampStr(c.front, 300),
+        back: clampStr(c.back, 700),
+      }));
+      const mastered = (session.masteredCardIds || []).slice(0, 40).map((m) => clampStr(m, 64));
+
+      if (!deckSnap.exists()) {
+        await setDoc(deckRef, {
+          ownerId: uid,
+          sessionId: session.id,
+          cards: deckCards,
+          masteredIds: mastered,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(deckRef, {
+          cards: deckCards,
+          masteredIds: mastered,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, sessionPath);
+  }
+}
+
+export async function saveQuizToCloud(
+  uid: string,
+  sessionId: string,
+  quiz: StudyQuiz
+): Promise<void> {
+  const path = `users/${uid}/sessions/${sessionId}/quizzes/${quiz.id}`;
+  const ref = doc(db, 'users', uid, 'sessions', sessionId, 'quizzes', quiz.id);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ownerId: uid,
+        sessionId,
+        title: clampStr(quiz.title, 160),
+        difficulty: quiz.difficulty,
+        questionType: quiz.questionType,
+        questions: quiz.questions.slice(0, 30),
+        lastScorePct: Math.max(0, Math.min(100, quiz.lastScorePct || 0)),
+        lastCorrect: Math.max(0, Math.min(30, quiz.lastCorrect || 0)),
+        totalQuestions: Math.max(1, Math.min(30, quiz.totalQuestions || quiz.questions.length)),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        lastScorePct: Math.max(0, Math.min(100, quiz.lastScorePct || 0)),
+        lastCorrect: Math.max(0, Math.min(30, quiz.lastCorrect || 0)),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function updateSessionQuizStats(
+  uid: string,
+  sessionId: string,
+  quizCount: number,
+  bestScorePct: number,
+  attemptsCount: number
+): Promise<void> {
+  const path = `users/${uid}/sessions/${sessionId}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'sessions', sessionId), {
+      quizCount: Math.max(0, Math.min(100, quizCount)),
+      bestScorePct: Math.max(0, Math.min(100, Math.round(bestScorePct))),
+      attemptsCount: Math.max(0, Math.min(10000, attemptsCount)),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateDeckMastered(
+  uid: string,
+  sessionId: string,
+  masteredIds: string[]
+): Promise<void> {
+  const path = `users/${uid}/sessions/${sessionId}/decks/main`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'sessions', sessionId, 'decks', 'main'), {
+      masteredIds: masteredIds.slice(0, 40).map((id) => clampStr(id, 64)),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteSessionFromCloud(
+  uid: string,
+  sessionId: string
+): Promise<void> {
+  const path = `users/${uid}/sessions/${sessionId}`;
+  try {
+    // Delete known child docs first so no orphans remain
+    const quizzesSnap = await getDocs(
+      query(
+        collection(db, 'users', uid, 'sessions', sessionId, 'quizzes'),
+        where('ownerId', '==', uid),
+        limit(50)
+      )
+    );
+    for (const qDoc of quizzesSnap.docs) {
+      await deleteDoc(qDoc.ref);
+    }
+    await deleteDoc(doc(db, 'users', uid, 'sessions', sessionId, 'decks', 'main')).catch(() => {});
+    await deleteDoc(doc(db, 'users', uid, 'sessions', sessionId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
