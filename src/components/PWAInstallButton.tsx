@@ -1,137 +1,112 @@
-import { useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Share, X } from 'lucide-react';
+import { useState } from 'react';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+interface PWAInstallButtonProps {
+  variant?: 'primary' | 'subtle';
+  className?: string;
 }
 
-export function PWAInstallButton() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
+export function PWAInstallButton({
+  variant = 'primary',
+  className = '',
+}: PWAInstallButtonProps) {
+  const { canInstall, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
-  useEffect(() => {
-    const standalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsInstalled(standalone);
+  if (isInstalled || (!canInstall && !isIOS)) {
+    return null;
+  }
 
-    const ua = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(ua));
-
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-    const handleInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    window.addEventListener('appinstalled', handleInstalled);
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-      window.removeEventListener('appinstalled', handleInstalled);
-    };
-  }, []);
-
-  if (isInstalled) return null;
-
-  const handleInstall = async () => {
-    if (!deferredPrompt) return;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === 'accepted') {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
+  const handleClick = () => {
+    if (canInstall) {
+      void install();
+    } else if (isIOS) {
+      setShowIOSGuide(true);
     }
   };
 
-  if (deferredPrompt) {
-    return (
-      <button
-        type="button"
-        onClick={() => void handleInstall()}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-[#3A473E] bg-[#151A17] px-3 py-1.5 text-xs font-semibold text-[#F5F6F2] transition-colors hover:border-[#D4F542] hover:text-[#D4F542] whitespace-nowrap shrink-0"
-      >
-        <Download className="h-3.5 w-3.5" />
-        تثبيت التطبيق
-      </button>
-    );
-  }
-
-  if (isIOS) {
-    return (
-      <>
-        <button
-          type="button"
-          onClick={() => setShowIOSGuide(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#3A473E] bg-[#151A17] px-3 py-1.5 text-xs font-semibold text-[#F5F6F2] transition-colors hover:border-[#D4F542] whitespace-nowrap shrink-0"
-        >
-          تثبيت أوفلاين
-        </button>
-
-        {showIOSGuide && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
-            role="dialog"
-            aria-modal="true"
-            onClick={() => setShowIOSGuide(false)}
-          >
-            <div
-              className="w-full max-w-sm rounded-2xl border border-[#232B26] bg-[#151A17] p-6 text-right"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3 className="text-lg font-bold text-[#F5F6F2]">تثبيت «عزم» على iPhone / iPad</h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#A3ADA6]">
-                1. اضغط على زر <strong>مشاركة (Share)</strong> في شريط متصفح Safari.
-                <br />
-                2. اختر <strong>إضافة إلى الشاشة الرئيسية (Add to Home Screen)</strong>.
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full rounded-lg bg-[#D4F542] py-2.5 text-sm font-bold text-[#0D100F]"
-              >
-                حسنًا
-              </button>
-            </div>
-          </div>
-        )}
-      </>
-    );
-  }
-
-  return null;
-}
-
-export function OfflineNotice() {
-  const [isOnline, setIsOnline] = useState(
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
-
-  useEffect(() => {
-    const onOnline = () => setIsOnline(true);
-    const onOffline = () => setIsOnline(false);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-    };
-  }, []);
-
-  if (isOnline) return null;
+  const buttonStyles =
+    variant === 'primary'
+      ? 'border border-[#0F5C6E] bg-white text-[#0F5C6E] hover:bg-[#E8F3F5] dark:border-[#4BB5C9] dark:bg-[#0E1116] dark:text-[#4BB5C9] dark:hover:bg-[#0F5C6E]/20'
+      : 'border border-[#E5E7EB] bg-white text-[#374151] hover:border-[#0F5C6E] hover:text-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#151A22] dark:text-[#CBD5E1] dark:hover:border-[#4BB5C9]';
 
   return (
-    <div
-      role="status"
-      className="fixed bottom-4 left-4 z-50 rounded-lg border border-[#5A4721] bg-[#211B10] px-3.5 py-2 text-xs font-semibold text-[#E7C97B] shadow-lg"
-    >
-      وضع الأوفلاين نشط — كل بياناتك وتلاواتك المحفوظة تعمل بدون إنترنت
-    </div>
+    <>
+      <button
+        type="button"
+        onClick={handleClick}
+        className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${buttonStyles} ${className}`}
+      >
+        <Download className="h-3.5 w-3.5" />
+        ثبّت التطبيق على جهازك
+      </button>
+
+      {showIOSGuide && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ios-install-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setShowIOSGuide(false)}
+        >
+          <div
+            dir="rtl"
+            className="w-full max-w-sm rounded-xl border border-[#E5E7EB] bg-white p-6 text-right shadow-lg dark:border-[#2B3544] dark:bg-[#151A22]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h2
+                id="ios-install-title"
+                className="text-base font-bold text-[#111827] dark:text-[#F1F5F9]"
+              >
+                تثبيت «مُذاكِر» على الآيفون أو الآيباد
+              </h2>
+              <button
+                type="button"
+                aria-label="إغلاق"
+                onClick={() => setShowIOSGuide(false)}
+                className="rounded-lg p-1 text-[#5B6472] hover:bg-[#F3F4F6] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1C232E]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <ol className="mt-4 space-y-3 text-sm leading-relaxed text-[#374151] dark:text-[#CBD5E1]">
+              <li className="flex items-start gap-2.5">
+                <span className="mt-0.5 font-bold font-mono-num text-[#0F5C6E] dark:text-[#4BB5C9]">
+                  1.
+                </span>
+                <span>
+                  اضغط على زر المشاركة{' '}
+                  <Share className="inline h-4 w-4 align-text-bottom text-[#0F5C6E] dark:text-[#4BB5C9]" />{' '}
+                  في شريط متصفح Safari.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-0.5 font-bold font-mono-num text-[#0F5C6E] dark:text-[#4BB5C9]">
+                  2.
+                </span>
+                <span>انزل لأسفل واختار «إضافة إلى الشاشة الرئيسية» (Add to Home Screen).</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-0.5 font-bold font-mono-num text-[#0F5C6E] dark:text-[#4BB5C9]">
+                  3.
+                </span>
+                <span>اضغط «إضافة» — وهتلاقي التطبيق بيفتح أوفلاين من الشاشة الرئيسية.</span>
+              </li>
+            </ol>
+
+            <button
+              type="button"
+              onClick={() => setShowIOSGuide(false)}
+              className="mt-5 w-full rounded-lg bg-[#0F5C6E] py-2.5 text-sm font-semibold text-white hover:bg-[#0B4857] cursor-pointer"
+            >
+              فهمت
+            </button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

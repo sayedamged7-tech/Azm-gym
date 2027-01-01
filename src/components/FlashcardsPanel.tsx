@@ -100,8 +100,9 @@ export function FlashcardsPanel({
           {flipped ? 'الإجابة · اضغط للرجوع للسؤال' : 'السؤال أو المصطلح · اضغط لإظهار الإجابة'}
         </span>
         <p
+          dir="auto"
           className="mt-5 max-w-[46ch] text-xl font-bold leading-relaxed text-[#111827] dark:text-[#F1F5F9]"
-          style={{ fontFamily: "'Cairo', 'IBM Plex Sans Arabic', sans-serif" }}
+          style={{ fontFamily: "'IBM Plex Sans Arabic', 'Cairo', sans-serif" }}
         >
           {flipped ? currentCard.back : currentCard.front}
         </p>

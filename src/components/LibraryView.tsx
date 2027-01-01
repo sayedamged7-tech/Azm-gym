@@ -1,6 +1,7 @@
 import { LogIn, LogOut, Pencil, Search, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { formatBytesArabic } from '../services/studyApi';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   DIALECT_LABELS,
   LEVEL_LABELS,
@@ -126,6 +127,7 @@ export function LibraryView({
                   {isSigningIn ? 'جارٍ تسجيل الدخول...' : 'حفظ ومزامنة بحساب جوجل'}
                 </button>
               )}
+              <PWAInstallButton variant="primary" />
               {authError && (
                 <p className="w-full text-xs text-[#B91C1C] dark:text-[#F87171]">{authError}</p>
               )}

@@ -53,11 +53,30 @@ export function generateClientId(prefix = 'id'): string {
   return `${prefix}_${Date.now()}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit,
+  timeoutMs = 75_000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('الملف أخد وقت أطول من المتوقع — جرّب ملف أصغر أو لصق جزء منه كنص.');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export async function analyzeStudySource(
   source: PendingSource,
   prefs: StudyPreferences
 ): Promise<AnalyzeResponse> {
-  const res = await fetch('/api/study/analyze', {
+  const res = await fetchWithTimeout('/api/study/analyze', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -74,7 +93,7 @@ export async function analyzeStudySource(
       rescueMode: prefs.rescueMode,
       customInstructions: prefs.customInstructions,
     }),
-  });
+  }, 90_000);
 
   const data = (await res.json().catch(() => ({}))) as Partial<AnalyzeResponse> & { error?: string };
   if (!res.ok) {
@@ -103,11 +122,11 @@ export async function generateQuizFromStudy(params: {
   count: number;
   customFocus?: string;
 }): Promise<QuizResponse> {
-  const res = await fetch('/api/study/quiz', {
+  const res = await fetchWithTimeout('/api/study/quiz', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
-  });
+  }, 75_000);
 
   const data = (await res.json().catch(() => ({}))) as Partial<QuizResponse> & { error?: string };
   if (!res.ok) {
@@ -128,7 +147,7 @@ export async function askStudyTutor(params: {
   dialect: StudyDialect;
   level: StudyLevel;
 }): Promise<string> {
-  const res = await fetch('/api/study/tutor', {
+  const res = await fetchWithTimeout('/api/study/tutor', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -137,7 +156,7 @@ export async function askStudyTutor(params: {
       dialect: params.dialect,
       level: params.level,
     }),
-  });
+  }, 45_000);
 
   const data = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
   if (!res.ok || !data.reply) {

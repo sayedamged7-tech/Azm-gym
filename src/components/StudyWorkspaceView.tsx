@@ -176,7 +176,10 @@ export function StudyWorkspaceView({
             {DIALECT_LABELS[session.dialect]}
             {session.examTrack ? ` · ${EXAM_TRACK_LABELS[session.examTrack]}` : ''}
           </p>
-          <h1 className="mt-1.5 text-2xl font-extrabold leading-snug text-[#111827] sm:text-3xl dark:text-[#F1F5F9]">
+          <h1
+            dir="auto"
+            className="mt-1.5 text-start text-2xl font-extrabold leading-snug text-[#111827] sm:text-3xl dark:text-[#F1F5F9]"
+          >
             {session.title}
           </h1>
           <p className="mt-1.5 text-xs text-[#5B6472] font-mono-num dark:text-[#94A3B8]">
@@ -413,7 +416,13 @@ export function StudyWorkspaceView({
                 text={activeTab === 'explain' ? session.explanation : session.translation}
                 fontScale={fontScale}
                 dir={
-                  activeTab === 'translate' && session.targetLanguage === 'en' ? 'ltr' : 'rtl'
+                  activeTab === 'translate'
+                    ? session.targetLanguage === 'en'
+                      ? 'ltr'
+                      : session.targetLanguage === 'bilingual'
+                        ? 'auto'
+                        : 'rtl'
+                    : 'auto'
                 }
                 emptyLabel="لم يتم توليد محتوى لهذا القسم — جرّب «غيّر أسلوب الشرح» بالأعلى."
               />
@@ -432,7 +441,9 @@ export function StudyWorkspaceView({
                         <span className="font-mono-num text-xs font-semibold text-[#0F5C6E] pt-1 dark:text-[#4BB5C9]">
                           {idx + 1}.
                         </span>
-                        <span>{point}</span>
+                        <span dir="auto" className="flex-1 text-start">
+                          {point}
+                        </span>
                       </li>
                     ))}
                   </ul>
@@ -486,7 +497,9 @@ export function StudyWorkspaceView({
                     <span className="font-mono-num text-sm font-semibold text-[#0F5C6E] pt-0.5 dark:text-[#4BB5C9]">
                       {String(i + 1).padStart(2, '0')}
                     </span>
-                    <span>{pt}</span>
+                    <span dir="auto" className="flex-1 text-start">
+                      {pt}
+                    </span>
                   </li>
                 ))}
               </ol>
@@ -503,10 +516,16 @@ export function StudyWorkspaceView({
                       key={i}
                       className="border-b border-[#E5E7EB] pb-3.5 last:border-b-0 dark:border-[#232B36]"
                     >
-                      <dt className="text-sm font-bold text-[#0F5C6E] dark:text-[#4BB5C9]">
+                      <dt
+                        dir="auto"
+                        className="text-start text-sm font-bold text-[#0F5C6E] dark:text-[#4BB5C9]"
+                      >
                         {item.term}
                       </dt>
-                      <dd className="mt-1 text-sm leading-relaxed text-[#374151] dark:text-[#CBD5E1]">
+                      <dd
+                        dir="auto"
+                        className="mt-1 text-start text-sm leading-relaxed text-[#374151] dark:text-[#CBD5E1]"
+                      >
                         {item.meaning}
                       </dd>
                     </div>

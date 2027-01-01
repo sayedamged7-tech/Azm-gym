@@ -1,5 +1,6 @@
 import { AlertCircle, Loader2, Send } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { askStudyTutor, buildNotesContext, generateClientId } from '../services/studyApi';
 import type { StudySession, TutorMessage } from '../types';
 
@@ -20,6 +21,7 @@ export function TutorPanel({ session }: TutorPanelProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const isOnline = useOnlineStatus();
 
   useEffect(() => {
     setMessages([]);
@@ -34,6 +36,12 @@ export function TutorPanel({ session }: TutorPanelProps) {
     const cleaned = text.trim();
     if (!cleaned || isLoading) return;
     setErrorMsg(null);
+    if (!isOnline) {
+      setErrorMsg(
+        'الرد المباشر من المُدرس يحتاج إنترنت — لكن الشرح والترجمة وبطاقات الحفظ والاختبارات المحفوظة شغالة أوفلاين.'
+      );
+      return;
+    }
     setInput('');
 
     const userMsg: TutorMessage = {
@@ -113,7 +121,8 @@ export function TutorPanel({ session }: TutorPanelProps) {
             className={`flex ${m.role === 'user' ? 'justify-start' : 'justify-end'}`}
           >
             <div
-              className={`max-w-[88%] rounded-xl px-4 py-3 text-[14.5px] leading-[1.8] whitespace-pre-line ${
+              dir="auto"
+              className={`max-w-[88%] rounded-xl px-4 py-3 text-start text-[14.5px] leading-[1.8] whitespace-pre-line ${
                 m.role === 'user'
                   ? 'bg-[#0F5C6E] text-white'
                   : 'border border-[#E5E7EB] bg-[#F8FAFC] text-[#111827] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]'

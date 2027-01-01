@@ -9,7 +9,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { fileToBase64, formatBytesArabic } from '../services/studyApi';
 import {
   DIALECT_LABELS,
@@ -73,7 +74,20 @@ export function HomeUploadView({
   const [localError, setLocalError] = useState<string | null>(null);
   const [generateQuizAfter, setGenerateQuizAfter] = useState(true);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isOnline = useOnlineStatus();
+
+  useEffect(() => {
+    if (!isAnalyzing) {
+      setElapsedSec(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isAnalyzing]);
 
   const firstName = studentProfile?.name.split(' ')[0] || '';
 
@@ -119,6 +133,13 @@ export function HomeUploadView({
   const handleSubmit = async () => {
     setLocalError(null);
     onClearError();
+
+    if (!isOnline) {
+      setLocalError(
+        'تحليل ملف جديد بالذكاء الاصطناعي يحتاج إنترنت. ملفاتك المحفوظة بالأسفل وحاسبة النجاح شغالين أوفلاين بالكامل.'
+      );
+      return;
+    }
 
     if (inputTab === 'file') {
       if (!pendingFile) {
@@ -502,7 +523,9 @@ export function HomeUploadView({
                   {isAnalyzing ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      جارٍ قراءة الملف وتجهيز الشرح...
+                      {elapsedSec > 0
+                        ? `جارٍ تجهيز الشرح والترجمة... (${elapsedSec} ث)`
+                        : 'جارٍ قراءة الملف...'}
                     </>
                   ) : (
                     <>
@@ -549,8 +572,8 @@ export function HomeUploadView({
             </div>
           </div>
           <p className="mt-3 text-xs leading-relaxed text-[#5B6472] dark:text-[#94A3B8]">
-            كل ملف يُعالج مع الحفاظ على المصطلحات العلمية الأصلية — وتقدر تعيد صياغة الشرح أو تغيّر
-            تركيزك بين الريتين والـ MCQ والـ T/F في أي لحظة.
+            للملفات الإنجليزية: بيظهر السلايد والشرح الأساسي والأسئلة والإجابات بالإنجليزي زي الامتحان،
+            والعربي (عامية أو فصحى حسب اختيارك) للتوضيح بس تحت كل نقطة.
           </p>
         </div>
       </section>

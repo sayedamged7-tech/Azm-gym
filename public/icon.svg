@@ -1,10 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Azm App Icon">
-  <rect width="512" height="512" rx="96" fill="#0D100F"/>
-  <rect x="36" y="36" width="440" height="440" rx="72" fill="#151A17" stroke="#232B26" stroke-width="6"/>
-  <!-- Stylized Barbell / Dumbbell Emblem in Athletic Lime -->
-  <rect x="136" y="242" width="240" height="28" rx="14" fill="#D4F542"/>
-  <rect x="108" y="176" width="38" height="160" rx="14" fill="#D4F542"/>
-  <rect x="366" y="176" width="38" height="160" rx="14" fill="#D4F542"/>
-  <rect x="74" y="204" width="28" height="104" rx="10" fill="#F5F6F2"/>
-  <rect x="410" y="204" width="28" height="104" rx="10" fill="#F5F6F2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <rect width="128" height="128" rx="28" fill="#0F5C6E"/>
+  <path d="M32 36C32 32.6863 34.6863 30 38 30H58C61.3137 30 64 32.6863 64 36V96C64 92.6863 61.3137 90 58 90H38C34.6863 90 32 92.6863 32 96V36Z" fill="#FFFFFF" fill-opacity="0.95"/>
+  <path d="M96 36C96 32.6863 93.3137 30 90 30H70C66.6863 30 64 32.6863 64 36V96C64 92.6863 66.6863 90 70 90H90C93.3137 90 96 92.6863 96 96V36Z" fill="#E8F3F5"/>
+  <rect x="40" y="45" width="16" height="4" rx="2" fill="#0F5C6E"/>
+  <rect x="40" y="55" width="16" height="4" rx="2" fill="#0F5C6E" fill-opacity="0.65"/>
+  <rect x="40" y="65" width="12" height="4" rx="2" fill="#0F5C6E" fill-opacity="0.65"/>
+  <rect x="72" y="45" width="16" height="4" rx="2" fill="#0F5C6E"/>
+  <rect x="72" y="55" width="16" height="4" rx="2" fill="#0F5C6E" fill-opacity="0.65"/>
+  <rect x="72" y="65" width="12" height="4" rx="2" fill="#0F5C6E" fill-opacity="0.65"/>
 </svg>

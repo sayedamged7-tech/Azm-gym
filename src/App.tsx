@@ -2,6 +2,8 @@ import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebas
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HomeUploadView } from './components/HomeUploadView';
 import { LibraryView } from './components/LibraryView';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { QuizBankView } from './components/QuizBankView';
 import { StudentOnboarding } from './components/StudentOnboarding';
 import { StudyHeader } from './components/StudyHeader';
@@ -343,6 +345,10 @@ export function App() {
     customInstructions: string;
   }) => {
     if (!activeSession) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setQuizError('إعادة صياغة الشرح تحتاج إنترنت — الشرح الحالي المحفوظ متاح أوفلاين بالكامل.');
+      return;
+    }
     setIsReanalyzing(true);
     setQuizError(null);
     try {
@@ -684,11 +690,15 @@ export function App() {
       </main>
 
       <footer className="mt-16 border-t border-[#E5E7EB] bg-white py-6 dark:border-[#232B36] dark:bg-[#0E1116] no-print">
-        <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-2 px-5 text-xs text-[#5B6472] sm:flex-row sm:px-8 dark:text-[#94A3B8]">
+        <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-3 px-5 text-xs text-[#5B6472] sm:flex-row sm:px-8 dark:text-[#94A3B8]">
           <span>مُذاكِر — مساحة عربية لترجمة وشرح ملفات الـ PDF وبناء الأسئلة التفاعلية</span>
-          <span>بالتوفيق في امتحاناتك يا {studentProfile.name.split(' ')[0]}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <PWAInstallButton variant="subtle" />
+            <span>بالتوفيق في امتحاناتك يا {studentProfile.name.split(' ')[0]}</span>
+          </div>
         </div>
       </footer>
+      <OfflineIndicator />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   DIFFICULTY_LABELS,
   EXAM_TRACK_TO_QUIZ_TYPE,
@@ -65,6 +66,8 @@ export function QuizPanel({
   const [shortSelfGrade, setShortSelfGrade] = useState<Record<string, 'right' | 'wrong'>>({});
   const [submitted, setSubmitted] = useState(false);
   const [retryIds, setRetryIds] = useState<string[] | null>(null);
+  const [offlineError, setOfflineError] = useState<string | null>(null);
+  const isOnline = useOnlineStatus();
 
   const visibleQuestions: QuizQuestion[] = useMemo(() => {
     if (!activeQuiz) return [];
@@ -87,6 +90,13 @@ export function QuizPanel({
   };
 
   const handleCreate = async () => {
+    setOfflineError(null);
+    if (!isOnline) {
+      setOfflineError(
+        'توليد أسئلة جديدة يحتاج إنترنت — لكن تقدر تحل وتعيد كل الاختبارات السابقة المحفوظة أوفلاين.'
+      );
+      return;
+    }
     resetRunState();
     await onGenerateQuiz({
       questionType,
@@ -212,13 +222,13 @@ export function QuizPanel({
           </label>
         </div>
 
-        {errorMessage && (
+        {(offlineError || errorMessage) && (
           <div
             role="alert"
             className="mt-4 flex items-center gap-2 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-3.5 py-2.5 text-sm text-[#991B1B] dark:border-[#7F1D1D] dark:bg-[#450A0A]/40 dark:text-[#FCA5A5]"
           >
             <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{errorMessage}</span>
+            <span>{offlineError || errorMessage}</span>
           </div>
         )}
 
@@ -349,7 +359,10 @@ export function QuizPanel({
                     )}
                   </div>
 
-                  <h4 className="mt-2.5 text-[16px] font-bold leading-relaxed text-[#111827] dark:text-[#F1F5F9]">
+                  <h4
+                    dir="auto"
+                    className="mt-2.5 text-start text-[16px] font-bold leading-relaxed text-[#111827] dark:text-[#F1F5F9]"
+                  >
                     {q.question}
                   </h4>
 
@@ -357,12 +370,13 @@ export function QuizPanel({
                     <div className="mt-4 space-y-3">
                       <textarea
                         rows={3}
+                        dir="auto"
                         value={shortTexts[q.id] || ''}
                         onChange={(e) =>
                           setShortTexts((prev) => ({ ...prev, [q.id]: e.target.value }))
                         }
-                        placeholder="اكتب إجابتك هنا ثم اضغط عرض الإجابة النموذجية لتقييم نفسك..."
-                        className="w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-sm leading-relaxed text-[#111827] outline-none focus:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
+                        placeholder="اكتب إجابتك هنا (بالإنجليزية للامتحان الإنجليزي) ثم اعرض الإجابة النموذجية..."
+                        className="w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-start text-sm leading-relaxed text-[#111827] outline-none focus:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
                       />
                       <div className="flex flex-wrap items-center gap-2 no-print">
                         <button
@@ -412,7 +426,9 @@ export function QuizPanel({
                           <p className="font-semibold text-[#0F5C6E] dark:text-[#4BB5C9]">
                             الإجابة النموذجية:
                           </p>
-                          <p className="mt-1">{q.modelAnswer}</p>
+                          <p dir="auto" className="mt-1 text-start">
+                            {q.modelAnswer}
+                          </p>
                         </div>
                       )}
                     </div>
@@ -446,11 +462,13 @@ export function QuizPanel({
                             onClick={() =>
                               setAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
                             }
-                            className={`flex min-h-[44px] items-center justify-between gap-3 rounded-lg border px-4 py-2.5 text-right text-sm transition-colors ${optClass} ${
+                            className={`flex min-h-[44px] items-center justify-between gap-3 rounded-lg border px-4 py-2.5 text-start text-sm transition-colors ${optClass} ${
                               submitted ? 'cursor-default' : 'cursor-pointer'
                             }`}
                           >
-                            <span>{opt}</span>
+                            <span dir="auto" className="flex-1 text-start">
+                              {opt}
+                            </span>
                             {showFeedback && isCorrectOpt && (
                               <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0F766E] dark:text-[#2DD4BF]" />
                             )}
@@ -468,7 +486,9 @@ export function QuizPanel({
                       <span className="font-semibold text-[#111827] dark:text-[#F1F5F9]">
                         التفسير:{' '}
                       </span>
-                      {q.explanation}
+                      <span dir="auto" className="whitespace-pre-line">
+                        {q.explanation}
+                      </span>
                     </div>
                   )}
                 </article>
