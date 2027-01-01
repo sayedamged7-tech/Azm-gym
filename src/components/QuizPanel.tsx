@@ -9,7 +9,9 @@ import {
 import { useMemo, useState } from 'react';
 import {
   DIFFICULTY_LABELS,
+  EXAM_TRACK_TO_QUIZ_TYPE,
   QUIZ_TYPE_LABELS,
+  type ExamTrack,
   type QuizDifficulty,
   type QuizQuestion,
   type QuizType,
@@ -32,6 +34,8 @@ interface QuizPanelProps {
   onRecordResult: (quizId: string, correct: number, total: number, pct: number) => void;
   isGenerating: boolean;
   errorMessage: string | null;
+  passPct?: number;
+  defaultExamTrack?: ExamTrack;
 }
 
 const QUESTION_COUNTS = [5, 8, 12, 15, 20];
@@ -44,8 +48,12 @@ export function QuizPanel({
   onRecordResult,
   isGenerating,
   errorMessage,
+  passPct = 50,
+  defaultExamTrack,
 }: QuizPanelProps) {
-  const [questionType, setQuestionType] = useState<QuizType>('mixed');
+  const [questionType, setQuestionType] = useState<QuizType>(
+    defaultExamTrack ? EXAM_TRACK_TO_QUIZ_TYPE[defaultExamTrack] : 'mixed'
+  );
   const [difficulty, setDifficulty] = useState<QuizDifficulty>('medium');
   const [count, setCount] = useState<number>(8);
   const [customFocus, setCustomFocus] = useState('');
@@ -491,6 +499,11 @@ export function QuizPanel({
                   </p>
                   <p className="mt-1 text-2xl font-extrabold text-[#111827] font-mono-num dark:text-[#F1F5F9]">
                     {scorePct}% · {correctCount} / {visibleQuestions.length} صح
+                  </p>
+                  <p className="mt-1 text-xs font-semibold font-mono-num text-[#0F5C6E] dark:text-[#4BB5C9]">
+                    {scorePct >= passPct
+                      ? `ناجح حسب حسابك (أعلى من ${passPct}% بـ +${scorePct - passPct}%)`
+                      : `فاضلك ${passPct - scorePct}% عشان توصل لحد النجاح (${passPct}%)`}
                   </p>
                   <p className="mt-1 text-sm text-[#5B6472] dark:text-[#94A3B8]">
                     {scorePct >= 85

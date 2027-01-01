@@ -1,4 +1,12 @@
-import type { StudyDialect, StudyQuiz, StudySession, QuizDifficulty, QuizType } from '../types';
+import type {
+  PassCalculatorState,
+  QuizDifficulty,
+  QuizType,
+  StudyDialect,
+  StudyQuiz,
+  StudySession,
+} from '../types';
+import { PassCalculatorCard } from './PassCalculatorCard';
 import { QuizPanel } from './QuizPanel';
 
 interface QuizBankViewProps {
@@ -18,6 +26,8 @@ interface QuizBankViewProps {
   isGenerating: boolean;
   errorMessage: string | null;
   onGoUpload: () => void;
+  passCalc: PassCalculatorState;
+  onPassCalcChange: (next: PassCalculatorState) => void;
 }
 
 export function QuizBankView({
@@ -31,6 +41,8 @@ export function QuizBankView({
   isGenerating,
   errorMessage,
   onGoUpload,
+  passCalc,
+  onPassCalcChange,
 }: QuizBankViewProps) {
   if (sessions.length === 0 || !activeSession) {
     return (
@@ -86,6 +98,10 @@ export function QuizBankView({
         </label>
       </div>
 
+      <div className="mb-6 no-print">
+        <PassCalculatorCard value={passCalc} onChange={onPassCalcChange} compact />
+      </div>
+
       <QuizPanel
         session={activeSession}
         activeQuiz={activeQuiz}
@@ -94,6 +110,8 @@ export function QuizBankView({
         onRecordResult={onRecordResult}
         isGenerating={isGenerating}
         errorMessage={errorMessage}
+        passPct={Math.round((passCalc.passMarks / Math.max(10, passCalc.totalMarks)) * 100)}
+        defaultExamTrack={activeSession.examTrack}
       />
     </div>
   );

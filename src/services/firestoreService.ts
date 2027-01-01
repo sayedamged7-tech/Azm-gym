@@ -35,11 +35,25 @@ function toMs(val: unknown): number {
   return Date.now();
 }
 
-export async function ensureUserProfile(user: {
-  uid: string;
-  email: string | null;
-  displayName: string | null;
-}): Promise<void> {
+function sanitizePhone(val: string): string {
+  const cleaned = (val || '').replace(/[^0-9+\-\s()]/g, '').trim().slice(0, 24);
+  if (!cleaned) return '';
+  return cleaned.length >= 7 ? cleaned : '';
+}
+
+export async function ensureUserProfile(
+  user: {
+    uid: string;
+    email: string | null;
+    displayName: string | null;
+  },
+  profile?: {
+    name?: string;
+    faculty?: string;
+    university?: string;
+    phone?: string;
+  }
+): Promise<void> {
   if (!user.email) return;
   const userPath = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
@@ -49,10 +63,21 @@ export async function ensureUserProfile(user: {
       await setDoc(ref, {
         ownerId: user.uid,
         email: clampStr(user.email, 200),
-        name: clampStr(user.displayName || user.email.split('@')[0] || 'طالب', 80),
+        name: clampStr(profile?.name || user.displayName || user.email.split('@')[0] || 'طالب', 80),
+        faculty: clampStr(profile?.faculty || '', 120),
+        university: clampStr(profile?.university || '', 120),
+        phone: sanitizePhone(profile?.phone || ''),
         defaultLevel: 'highschool' as StudyLevel,
         defaultDialect: 'egyptian' as StudyDialect,
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else if (profile?.name || profile?.faculty || profile?.university || profile?.phone) {
+      await updateDoc(ref, {
+        name: clampStr(profile?.name || snap.data().name || 'طالب', 80),
+        faculty: clampStr(profile?.faculty ?? snap.data().faculty ?? '', 120),
+        university: clampStr(profile?.university ?? snap.data().university ?? '', 120),
+        phone: sanitizePhone(profile?.phone ?? snap.data().phone ?? ''),
         updatedAt: serverTimestamp(),
       });
     }

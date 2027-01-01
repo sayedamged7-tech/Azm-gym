@@ -91,6 +91,17 @@ const TARGET_LANG_INSTRUCTIONS: Record<string, string> = {
     'قدّم الترجمة بشكل ثنائي اللغة مرتب فقرة بفقرة (النص الأصلي ثم الترجمة العربية المقابلة له مباشرة) ليسهل المراجعة والمقارنة.',
 };
 
+const EXAM_TRACK_INSTRUCTIONS: Record<string, string> = {
+  written:
+    'الهدف الامتحاني الأساسي: أسئلة الريتين والمقالي (Written). ركّز على التعريفات النموذجية اللي تاخد الدرجة الكاملة، المقارنات المرتبة، خطوات الحل أو العناصر المرقّمة السهلة في الحفظ والكتابة في ورقة الامتحان.',
+  mcq:
+    'الهدف الامتحاني الأساسي: أسئلة الاختيار من متعدد (MCQ). ركّز على الكلمات المفتاحية، الفروق الدقيقة بين المصطلحات المتشابهة، الأرقام والنسب والاستثناءات اللي دايمًا بتكون مصائد في الاختيارات.',
+  truefalse:
+    'الهدف الامتحاني الأساسي: أسئلة صح أو خطأ (T / F). ركّز على التكات والجمل الدقيقة جدًا، الشروط اللي لو اتغيرت تقلب الجملة غلط (مثل: دائمًا، فقط، كل، لا يمكن)، والتمييز السريع بين الصحيح والخطأ.',
+  mixed:
+    'الهدف الامتحاني الأساسي: امتحان شامل (ريتين + MCQ + T/F). غطِّ التعريفات والنقاط المقالية مع إبراز الكلمات المفتاحية ومصائد الاختيارات وصح أو خطأ.',
+};
+
 function parseJsonSafe<T>(raw: string | undefined): T | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -241,6 +252,11 @@ async function startServer() {
       typeof body.targetLanguage === 'string' && body.targetLanguage in TARGET_LANG_INSTRUCTIONS
         ? body.targetLanguage
         : 'ar';
+    const examTrack =
+      typeof body.examTrack === 'string' && body.examTrack in EXAM_TRACK_INSTRUCTIONS
+        ? body.examTrack
+        : 'mixed';
+    const rescueMode = Boolean(body.rescueMode);
     const customInstructions = cleanText(body.customInstructions, 600);
     const fileName = cleanText(body.fileName, 160) || 'ملف دراسي';
 
@@ -251,11 +267,15 @@ async function startServer() {
       DIALECT_INSTRUCTIONS[dialect],
       FOCUS_INSTRUCTIONS[focus],
       TARGET_LANG_INSTRUCTIONS[targetLanguage],
+      EXAM_TRACK_INSTRUCTIONS[examTrack],
+      rescueMode
+        ? 'وضع إنقاذ ليلة الامتحان (الطالب لم يذاكر بعد): ابدأ بخريطة سريعة للملف في 3 أسطر ثم اشرح بأبسط أسلوب ممكن من الصفر، وحدد الأجزاء الأهم للنجاح السريع ورتّب النقاط المتوقع مجيئها في الامتحان.'
+        : '',
       customInstructions ? `طلب خاص من الطالب: ${customInstructions}` : '',
       'قواعد التنسيق الداخلي للنصوص:',
       '- استخدم فقرات مرتبة وعناوين مرقمة واضحة (مثل: 1. عنوان الجزء) وسطور فارغة بين الأقسام لتسهيل القراءة.',
       '- لا تستخدم رموز markdown مزعجة مثل ** أو ### داخل النصوص.',
-      '- في النقاط المختصرة (summaryPoints) اكتب 6 إلى 10 نقاط مركزة ومفيدة للحفظ.',
+      '- في النقاط المختصرة (summaryPoints) اكتب 6 إلى 10 نقاط مركزة ومفيدة للحفظ والنجاح.',
       '- في المصطلحات (keyTerms) استخرج 5 إلى 12 مصطلحًا أو تعريفًا مهمًا من المحتوى.',
       '- في البطاقات (flashcards) جهّز 6 إلى 10 بطاقات مراجعة (سؤال قصير أو مصطلح في الأمام، إجابة مركزة في الخلف).',
     ]

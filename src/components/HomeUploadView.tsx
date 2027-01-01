@@ -13,10 +13,15 @@ import { useRef, useState, type DragEvent } from 'react';
 import { fileToBase64, formatBytesArabic } from '../services/studyApi';
 import {
   DIALECT_LABELS,
+  EXAM_TRACK_DESCRIPTIONS,
+  EXAM_TRACK_LABELS,
   FOCUS_LABELS,
   LEVEL_LABELS,
   TARGET_LANG_LABELS,
+  type ExamTrack,
+  type PassCalculatorState,
   type PendingSource,
+  type StudentProfile,
   type StudyDialect,
   type StudyFocus,
   type StudyLevel,
@@ -24,13 +29,17 @@ import {
   type StudySession,
   type TargetLanguage,
 } from '../types';
+import { PassCalculatorCard } from './PassCalculatorCard';
 
 const HERO_IMAGE_PATH = '/src/assets/images/hero_study_desk_1798795385509.jpg';
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 
 interface HomeUploadViewProps {
+  studentProfile: StudentProfile | null;
   preferences: StudyPreferences;
   onPreferencesChange: (next: StudyPreferences) => void;
+  passCalc: PassCalculatorState;
+  onPassCalcChange: (next: PassCalculatorState) => void;
   onAnalyze: (source: PendingSource, generateQuizAfter: boolean) => Promise<void>;
   isAnalyzing: boolean;
   errorMessage: string | null;
@@ -41,9 +50,14 @@ interface HomeUploadViewProps {
 
 type InputTab = 'file' | 'text';
 
+const TRACK_KEYS: ExamTrack[] = ['written', 'mcq', 'truefalse', 'mixed'];
+
 export function HomeUploadView({
+  studentProfile,
   preferences,
   onPreferencesChange,
+  passCalc,
+  onPassCalcChange,
   onAnalyze,
   isAnalyzing,
   errorMessage,
@@ -60,6 +74,8 @@ export function HomeUploadView({
   const [generateQuizAfter, setGenerateQuizAfter] = useState(true);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const firstName = studentProfile?.name.split(' ')[0] || '';
 
   const handleFileSelected = async (file: File | undefined) => {
     if (!file) return;
@@ -133,27 +149,88 @@ export function HomeUploadView({
   const activeError = localError || errorMessage;
 
   return (
-    <div className="mx-auto max-w-[1280px] px-5 py-10 sm:px-8 lg:py-12">
-      {/* Main 2-column Hero Split with items-stretch balance */}
+    <div className="mx-auto max-w-[1280px] px-5 py-9 sm:px-8 lg:py-11">
+      {/* Main 2-column Hero Split */}
       <section className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12">
-        {/* Right Column (Start in RTL): Study Form & Uploader */}
+        {/* Right Column (Start in RTL) */}
         <div className="flex flex-col justify-between lg:col-span-7">
           <div>
-            <p className="text-xs font-medium text-[#0F5C6E] dark:text-[#4BB5C9]">
-              ترجمة · شرح مبسط · بطاقات مراجعة · أسئلة تفاعلية
-            </p>
-            <h1 className="mt-3 text-[clamp(2rem,3.6vw,3rem)] font-extrabold leading-[1.2] tracking-tight text-[#111827] dark:text-[#F1F5F9]">
-              ارفع ملف الـ PDF وذاكره بالطريقة اللي تفهم بيها
+            {studentProfile ? (
+              <p className="text-xs font-medium text-[#0F5C6E] dark:text-[#4BB5C9]">
+                أهلًا يا {firstName} · {studentProfile.faculty} · {studentProfile.university}
+              </p>
+            ) : (
+              <p className="text-xs font-medium text-[#0F5C6E] dark:text-[#4BB5C9]">
+                ترجمة · شرح مبسط · بطاقات مراجعة · أسئلة تفاعلية
+              </p>
+            )}
+
+            <h1 className="mt-2.5 text-[clamp(1.9rem,3.4vw,2.75rem)] font-extrabold leading-[1.22] tracking-tight text-[#111827] dark:text-[#F1F5F9]">
+              محتاج تركز على الريتين ولا MCQ أو T / F في ليلة الامتحان؟
             </h1>
-            <p className="mt-3 max-w-[60ch] text-[15.5px] leading-[1.75] text-[#5B6472] dark:text-[#94A3B8]">
-              حوّل أي محاضرة أو شابتر معقد لترجمة دقيقة وشرح مبسط على مزاجك، مع أسئلة تفاعلية
-              مباشرة من نفس الملف للتأكد من فهمك قبل الامتحان.
+            <p className="mt-2.5 max-w-[60ch] text-[15px] leading-[1.8] text-[#5B6472] dark:text-[#94A3B8]">
+              حتى لو لسه مش مذاكر وداخل تلم المادة دلوقتي، ارفع ملف الـ PDF وهنظبطلك الترجمة والشرح
+              والأسئلة على نوع الامتحان اللي داخل عليه بالظبط.
             </p>
 
-            {/* Upload / Study Config Panel */}
-            <div className="mt-7 rounded-xl border border-[#E5E7EB] bg-white p-5 sm:p-6 dark:border-[#232B36] dark:bg-[#151A22]">
-              {/* Source Switcher (Functional Tabs) */}
-              <div className="flex items-center justify-between gap-4 border-b border-[#E5E7EB] pb-4 dark:border-[#232B36]">
+            {/* Upload & Exam-Night Focus Panel */}
+            <div className="mt-6 rounded-xl border border-[#E5E7EB] bg-white p-5 sm:p-6 dark:border-[#232B36] dark:bg-[#151A22]">
+              {/* Exam-Night Track Selector */}
+              <div>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-xs font-bold text-[#111827] dark:text-[#F1F5F9]">
+                    اختار تركيز الامتحان
+                  </span>
+                  <span className="text-[11px] text-[#5B6472] dark:text-[#94A3B8]">
+                    {EXAM_TRACK_DESCRIPTIONS[preferences.examTrack]}
+                  </span>
+                </div>
+                <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {TRACK_KEYS.map((track) => {
+                    const active = preferences.examTrack === track;
+                    return (
+                      <button
+                        key={track}
+                        type="button"
+                        onClick={() =>
+                          onPreferencesChange({
+                            ...preferences,
+                            examTrack: track,
+                            level: preferences.rescueMode ? 'exam' : preferences.level,
+                          })
+                        }
+                        className={`min-h-[42px] rounded-lg border px-3 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'border-[#0F5C6E] bg-[#0F5C6E] text-white dark:border-[#4BB5C9] dark:bg-[#0F5C6E]'
+                            : 'border-[#E5E7EB] bg-[#F8FAFC] text-[#374151] hover:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#CBD5E1]'
+                        }`}
+                      >
+                        {EXAM_TRACK_LABELS[track]}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Rescue Mode Toggle */}
+                <label className="mt-3 flex items-center gap-2.5 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-xs font-medium text-[#1F2937] cursor-pointer select-none dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#E2E8F0]">
+                  <input
+                    type="checkbox"
+                    checked={preferences.rescueMode}
+                    onChange={(e) =>
+                      onPreferencesChange({
+                        ...preferences,
+                        rescueMode: e.target.checked,
+                        level: e.target.checked ? 'exam' : preferences.level,
+                      })
+                    }
+                    className="h-4 w-4 rounded accent-[#0F5C6E]"
+                  />
+                  وضع ليلة الامتحان (حتى لو مش مذاكر) — ابدألي بالخلاصة السريعة وأهم نقاط النجاح
+                </label>
+              </div>
+
+              {/* Source Switcher */}
+              <div className="mt-5 flex items-center justify-between gap-4 border-t border-[#E5E7EB] pt-5 dark:border-[#232B36]">
                 <div className="inline-flex items-center gap-1 rounded-lg bg-[#EEF1F5] p-1 dark:bg-[#1C232E]">
                   <button
                     type="button"
@@ -223,14 +300,14 @@ export function HomeUploadView({
                             fileInputRef.current?.click();
                           }
                         }}
-                        className={`flex min-h-[156px] flex-col items-center justify-center rounded-lg border border-dashed px-6 py-8 text-center transition-colors cursor-pointer ${
+                        className={`flex min-h-[136px] flex-col items-center justify-center rounded-lg border border-dashed px-6 py-7 text-center transition-colors cursor-pointer ${
                           isDragging
                             ? 'border-[#0F5C6E] bg-[#E8F3F5]/60 dark:border-[#4BB5C9] dark:bg-[#0F5C6E]/15'
                             : 'border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#0F5C6E] dark:border-[#334155] dark:bg-[#1C232E]/50 dark:hover:border-[#4BB5C9]'
                         }`}
                       >
-                        <Upload className="h-6 w-6 text-[#0F5C6E] dark:text-[#4BB5C9]" />
-                        <p className="mt-3 text-sm font-semibold text-[#111827] dark:text-[#F1F5F9]">
+                        <Upload className="h-5 w-5 text-[#0F5C6E] dark:text-[#4BB5C9]" />
+                        <p className="mt-2.5 text-sm font-semibold text-[#111827] dark:text-[#F1F5F9]">
                           اسحب ملف الـ PDF هنا أو اضغط للاختيار من جهازك
                         </p>
                         <p className="mt-1 text-xs text-[#5B6472] dark:text-[#94A3B8]">
@@ -238,12 +315,12 @@ export function HomeUploadView({
                         </p>
                       </div>
                     ) : (
-                      <div className="flex items-center justify-between gap-4 rounded-lg border border-[#0F5C6E]/35 bg-[#E8F3F5]/45 px-4 py-4 dark:border-[#4BB5C9]/40 dark:bg-[#0F5C6E]/15">
+                      <div className="flex items-center justify-between gap-4 rounded-lg border border-[#0F5C6E]/35 bg-[#E8F3F5]/45 px-4 py-3.5 dark:border-[#4BB5C9]/40 dark:bg-[#0F5C6E]/15">
                         <div className="flex min-w-0 items-center gap-3">
                           {pendingFile.sourceType === 'pdf' ? (
-                            <FileText className="h-6 w-6 shrink-0 text-[#0F5C6E] dark:text-[#4BB5C9]" />
+                            <FileText className="h-5 w-5 shrink-0 text-[#0F5C6E] dark:text-[#4BB5C9]" />
                           ) : (
-                            <ImageIcon className="h-6 w-6 shrink-0 text-[#0F5C6E] dark:text-[#4BB5C9]" />
+                            <ImageIcon className="h-5 w-5 shrink-0 text-[#0F5C6E] dark:text-[#4BB5C9]" />
                           )}
                           <div className="min-w-0">
                             <p className="truncate text-sm font-semibold text-[#111827] dark:text-[#F1F5F9]">
@@ -276,7 +353,7 @@ export function HomeUploadView({
                       className="w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-sm text-[#111827] outline-none transition-colors focus:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
                     />
                     <textarea
-                      rows={5}
+                      rows={4}
                       value={rawText}
                       onChange={(e) => setRawText(e.target.value)}
                       placeholder="الصق هنا نص المحاضرة أو الفصل اللي عاوز تترجمه أو تبسطه أو تعمل عليه أسئلة..."
@@ -287,9 +364,9 @@ export function HomeUploadView({
               </div>
 
               {/* Tailored Study Controls */}
-              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <label className="block">
-                  <span className="mb-1.5 block text-xs font-semibold text-[#374151] dark:text-[#CBD5E1]">
+                  <span className="mb-1 block text-xs font-semibold text-[#374151] dark:text-[#CBD5E1]">
                     إنت عاوز إيه من الملف؟
                   </span>
                   <select
@@ -300,7 +377,7 @@ export function HomeUploadView({
                         focus: e.target.value as StudyFocus,
                       })
                     }
-                    className="w-full rounded-lg border border-[#E5E7EB] bg-white px-3 py-2.5 text-sm text-[#111827] outline-none focus:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
+                    className="w-full rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-sm text-[#111827] outline-none focus:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
                   >
                     {(Object.keys(FOCUS_LABELS) as StudyFocus[]).map((k) => (
                       <option key={k} value={k}>
@@ -311,7 +388,7 @@ export function HomeUploadView({
                 </label>
 
                 <label className="block">
-                  <span className="mb-1.5 block text-xs font-semibold text-[#374151] dark:text-[#CBD5E1]">
+                  <span className="mb-1 block text-xs font-semibold text-[#374151] dark:text-[#CBD5E1]">
                     أسلوب الشرح
                   </span>
                   <select
@@ -322,7 +399,7 @@ export function HomeUploadView({
                         dialect: e.target.value as StudyDialect,
                       })
                     }
-                    className="w-full rounded-lg border border-[#E5E7EB] bg-white px-3 py-2.5 text-sm text-[#111827] outline-none focus:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
+                    className="w-full rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-sm text-[#111827] outline-none focus:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
                   >
                     {(Object.keys(DIALECT_LABELS) as StudyDialect[]).map((k) => (
                       <option key={k} value={k}>
@@ -333,7 +410,7 @@ export function HomeUploadView({
                 </label>
 
                 <label className="block">
-                  <span className="mb-1.5 block text-xs font-semibold text-[#374151] dark:text-[#CBD5E1]">
+                  <span className="mb-1 block text-xs font-semibold text-[#374151] dark:text-[#CBD5E1]">
                     مستوى التبسيط
                   </span>
                   <select
@@ -344,7 +421,7 @@ export function HomeUploadView({
                         level: e.target.value as StudyLevel,
                       })
                     }
-                    className="w-full rounded-lg border border-[#E5E7EB] bg-white px-3 py-2.5 text-sm text-[#111827] outline-none focus:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
+                    className="w-full rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-sm text-[#111827] outline-none focus:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
                   >
                     {(Object.keys(LEVEL_LABELS) as StudyLevel[]).map((k) => (
                       <option key={k} value={k}>
@@ -355,7 +432,7 @@ export function HomeUploadView({
                 </label>
 
                 <label className="block">
-                  <span className="mb-1.5 block text-xs font-semibold text-[#374151] dark:text-[#CBD5E1]">
+                  <span className="mb-1 block text-xs font-semibold text-[#374151] dark:text-[#CBD5E1]">
                     لغة الترجمة
                   </span>
                   <select
@@ -366,7 +443,7 @@ export function HomeUploadView({
                         targetLanguage: e.target.value as TargetLanguage,
                       })
                     }
-                    className="w-full rounded-lg border border-[#E5E7EB] bg-white px-3 py-2.5 text-sm text-[#111827] outline-none focus:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
+                    className="w-full rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-sm text-[#111827] outline-none focus:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
                   >
                     {(Object.keys(TARGET_LANG_LABELS) as TargetLanguage[]).map((k) => (
                       <option key={k} value={k}>
@@ -377,8 +454,8 @@ export function HomeUploadView({
                 </label>
               </div>
 
-              <label className="mt-4 block">
-                <span className="mb-1.5 block text-xs font-semibold text-[#374151] dark:text-[#CBD5E1]">
+              <label className="mt-3.5 block">
+                <span className="mb-1 block text-xs font-semibold text-[#374151] dark:text-[#CBD5E1]">
                   ملاحظة خاصة لطريقة مذاكرتك (اختياري)
                 </span>
                 <input
@@ -390,12 +467,11 @@ export function HomeUploadView({
                       customInstructions: e.target.value,
                     })
                   }
-                  placeholder="مثال: ركز على المقارنات والتعريفات، أو اشرح كأني ببدأ المادة من الصفر"
-                  className="w-full rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-sm text-[#111827] outline-none focus:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
+                  placeholder="مثال: ركز على المقارنات والتعريفات، أو لخصلي الأجزاء اللي بتيجي في الامتحان"
+                  className="w-full rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-sm text-[#111827] outline-none focus:border-[#0F5C6E] dark:border-[#2B3544] dark:bg-[#0E1116] dark:text-[#F1F5F9]"
                 />
               </label>
 
-              {/* Inline error banner */}
               {activeError && (
                 <div
                   role="alert"
@@ -406,7 +482,6 @@ export function HomeUploadView({
                 </div>
               )}
 
-              {/* Submit Row */}
               <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <label className="inline-flex items-center gap-2.5 text-xs font-medium text-[#374151] cursor-pointer select-none dark:text-[#CBD5E1]">
                   <input
@@ -415,7 +490,7 @@ export function HomeUploadView({
                     onChange={(e) => setGenerateQuizAfter(e.target.checked)}
                     className="h-4 w-4 rounded accent-[#0F5C6E]"
                   />
-                  جهّز أسئلة تفاعلية تلقائيًا بعد الشرح
+                  جهّز أسئلة «{EXAM_TRACK_LABELS[preferences.examTrack]}» تلقائيًا بعد الشرح
                 </label>
 
                 <button
@@ -441,7 +516,7 @@ export function HomeUploadView({
           </div>
         </div>
 
-        {/* Left Column (End in RTL): Editorial Study Photography matching full height */}
+        {/* Left Column (End in RTL): Editorial Image */}
         <div className="flex flex-col lg:col-span-5">
           <div className="relative flex-1 overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#E8EEF2] min-h-[280px] dark:border-[#232B36] dark:bg-[#151A22]">
             {!heroImgFailed ? (
@@ -458,63 +533,36 @@ export function HomeUploadView({
                 <p className="mt-3 text-base font-bold text-[#111827] dark:text-[#F1F5F9]">
                   مكتب مذاكرة ذكي وهادئ
                 </p>
-                <p className="mt-1 text-sm text-[#5B6472] dark:text-[#94A3B8]">
-                  ارفع ملفك وركز في الفهم فقط
-                </p>
               </div>
             )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 p-6 text-white">
+              <p className="text-xs text-white/80">
+                إنقاذ ليلة الامتحان · بدون تعقيد
+              </p>
+              <p
+                className="mt-1.5 text-lg font-bold leading-snug"
+                style={{ fontFamily: "'Cairo', 'IBM Plex Sans Arabic', sans-serif" }}
+              >
+                اختار نوع الأسئلة اللي في امتحانك، وهنجهّزلك الزبدة والأسئلة بالتصحيح الفوري.
+              </p>
+            </div>
           </div>
           <p className="mt-3 text-xs leading-relaxed text-[#5B6472] dark:text-[#94A3B8]">
-            كل ملف يُعالج بدقة مع الحفاظ على المصطلحات العلمية الأصلية — وتقدر تعيد صياغة الشرح
-            بأي مستوى أو لهجة في ثوانٍ بدون ما ترفع الملف تاني.
+            كل ملف يُعالج مع الحفاظ على المصطلحات العلمية الأصلية — وتقدر تعيد صياغة الشرح أو تغيّر
+            تركيزك بين الريتين والـ MCQ والـ T/F في أي لحظة.
           </p>
         </div>
       </section>
 
-      {/* Clean Full-Width 3-Step Strip */}
-      <section className="mt-14 border-t border-[#E5E7EB] pt-10 dark:border-[#232B36]">
-        <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
-          <div>
-            <p className="font-mono-num text-xs font-semibold text-[#0F5C6E] dark:text-[#4BB5C9]">
-              01
-            </p>
-            <h2 className="mt-2 text-lg font-bold text-[#111827] dark:text-[#F1F5F9]">
-              ارفع الـ PDF أو صورة الصفحة
-            </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-[#5B6472] dark:text-[#94A3B8]">
-              اسحب أي محاضرة أو فصل جامعي أو صورة من مذكرتك، أو الصق النص مباشرة للبدء فورًا.
-            </p>
-          </div>
-          <div>
-            <p className="font-mono-num text-xs font-semibold text-[#0F5C6E] dark:text-[#4BB5C9]">
-              02
-            </p>
-            <h2 className="mt-2 text-lg font-bold text-[#111827] dark:text-[#F1F5F9]">
-              ترجمة وشرح على مقاسك
-            </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-[#5B6472] dark:text-[#94A3B8]">
-              اختار بين العامية المصرية، الفصحى المبسطة، أمثلة الحياة اليومية، أو ملخص ليلة الامتحان
-              مع ترجمة كاملة أو ثنائية اللغة.
-            </p>
-          </div>
-          <div>
-            <p className="font-mono-num text-xs font-semibold text-[#0F5C6E] dark:text-[#4BB5C9]">
-              03
-            </p>
-            <h2 className="mt-2 text-lg font-bold text-[#111827] dark:text-[#F1F5F9]">
-              بطاقات مراجعة وأسئلة بالتصحيح
-            </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-[#5B6472] dark:text-[#94A3B8]">
-              ولّد اختبارات اختيار من متعدد، صح أو خطأ، ومقالي بأي صعوبة، وتدرّب مع تفسير واضح
-              لكل إجابة ومدرس ذكي يرد على أسئلتك.
-            </p>
-          </div>
-        </div>
-      </section>
+      {/* Full-Width Pass Score Calculator */}
+      <div className="mt-10">
+        <PassCalculatorCard value={passCalc} onChange={onPassCalcChange} />
+      </div>
 
       {/* Recent Study Sessions Quick Access */}
       {recentSessions.length > 0 && (
-        <section className="mt-14 border-t border-[#E5E7EB] pt-10 dark:border-[#232B36]">
+        <section className="mt-12 border-t border-[#E5E7EB] pt-10 dark:border-[#232B36]">
           <div className="mb-5 flex items-baseline justify-between gap-4">
             <h2 className="text-xl font-bold text-[#111827] dark:text-[#F1F5F9]">
               آخر ما ذاكرته

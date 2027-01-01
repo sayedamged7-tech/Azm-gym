@@ -39,14 +39,19 @@ service cloud.firestore {
     // ---------- Validation Blueprints ----------
     function isValidStudyUser(data, userId) {
       return data.keys().hasAll([
-          'ownerId', 'email', 'name', 'defaultLevel', 'defaultDialect', 'createdAt', 'updatedAt'
+          'ownerId', 'email', 'name', 'faculty', 'university', 'phone',
+          'defaultLevel', 'defaultDialect', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'email', 'name', 'defaultLevel', 'defaultDialect', 'createdAt', 'updatedAt'
+          'ownerId', 'email', 'name', 'faculty', 'university', 'phone',
+          'defaultLevel', 'defaultDialect', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.faculty is string && data.faculty.size() <= 120
+        && data.university is string && data.university.size() <= 120
+        && data.phone is string && data.phone.size() <= 24 && data.phone.matches('^$|^[0-9+\\-\\s()]{7,24}$')
         && data.defaultLevel in ['simple', 'highschool', 'university', 'exam']
         && data.defaultDialect in ['egyptian', 'arabic', 'examples', 'academic']
         && data.createdAt is timestamp
@@ -154,7 +159,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'defaultLevel', 'defaultDialect', 'updatedAt'
+          'name', 'faculty', 'university', 'phone', 'defaultLevel', 'defaultDialect', 'updatedAt'
         ])
       );
 

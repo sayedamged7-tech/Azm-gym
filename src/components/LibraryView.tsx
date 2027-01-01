@@ -1,11 +1,19 @@
-import { LogIn, LogOut, Search, Trash2 } from 'lucide-react';
+import { LogIn, LogOut, Pencil, Search, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { formatBytesArabic } from '../services/studyApi';
-import { DIALECT_LABELS, LEVEL_LABELS, type SourceType, type StudySession } from '../types';
+import {
+  DIALECT_LABELS,
+  LEVEL_LABELS,
+  type SourceType,
+  type StudentProfile,
+  type StudySession,
+} from '../types';
 
 const LIBRARY_IMAGE_PATH = '/src/assets/images/library_notebooks_1798795384748.jpg';
 
 interface LibraryViewProps {
+  studentProfile: StudentProfile | null;
+  onEditProfile: () => void;
   sessions: StudySession[];
   onOpenSession: (session: StudySession) => void;
   onDeleteSession: (sessionId: string) => void;
@@ -19,6 +27,8 @@ interface LibraryViewProps {
 }
 
 export function LibraryView({
+  studentProfile,
+  onEditProfile,
   sessions,
   onOpenSession,
   onDeleteSession,
@@ -65,6 +75,27 @@ export function LibraryView({
                 تُحفظ جلساتك تلقائيًا على جهازك — وسجّل دخولك بحساب جوجل لحفظها ومزامنتها على أي
                 جهاز تاني قبل الامتحان.
               </p>
+              {studentProfile && (
+                <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#374151] dark:text-[#CBD5E1]">
+                  <span className="font-bold">{studentProfile.name}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{studentProfile.faculty}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{studentProfile.university}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-num" dir="ltr">
+                    {studentProfile.phone}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onEditProfile}
+                    className="inline-flex items-center gap-1 font-semibold text-[#0F5C6E] hover:underline cursor-pointer dark:text-[#4BB5C9]"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    تعديل بياناتي
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="mt-6 flex flex-wrap items-center gap-3">

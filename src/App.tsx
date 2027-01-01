@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { HomeUploadView } from './components/HomeUploadView';
 import { LibraryView } from './components/LibraryView';
 import { QuizBankView } from './components/QuizBankView';
+import { StudentOnboarding } from './components/StudentOnboarding';
 import { StudyHeader } from './components/StudyHeader';
 import { StudyWorkspaceView, type WorkspaceTab } from './components/StudyWorkspaceView';
 import { auth, googleProvider } from './firebase';
@@ -22,33 +23,49 @@ import {
   generateClientId,
   generateQuizFromStudy,
   loadLocalSessions,
+  loadPassCalculator,
+  loadStudentProfile,
   saveLocalSessions,
+  savePassCalculator,
+  saveStudentProfile,
 } from './services/studyApi';
-import type {
-  AppView,
-  PendingSource,
-  QuizDifficulty,
-  QuizType,
-  StudyDialect,
-  StudyFocus,
-  StudyLevel,
-  StudyPreferences,
-  StudyQuiz,
-  StudySession,
-  TargetLanguage,
+import {
+  EXAM_TRACK_TO_QUIZ_TYPE,
+  type AppView,
+  type PassCalculatorState,
+  type PendingSource,
+  type QuizDifficulty,
+  type QuizType,
+  type StudentProfile,
+  type StudyDialect,
+  type StudyFocus,
+  type StudyLevel,
+  type StudyPreferences,
+  type StudyQuiz,
+  type StudySession,
+  type TargetLanguage,
 } from './types';
 
 const DARK_MODE_KEY = 'muzakir_dark_mode';
 
 export function App() {
+  const [studentProfile, setStudentProfile] = useState<StudentProfile | null>(() =>
+    loadStudentProfile()
+  );
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+
+  const [passCalc, setPassCalc] = useState<PassCalculatorState>(() => loadPassCalculator());
+
   const [activeView, setActiveView] = useState<AppView>('home');
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('explain');
 
   const [preferences, setPreferences] = useState<StudyPreferences>({
-    level: 'highschool',
+    level: 'exam',
     dialect: 'egyptian',
     focus: 'explain',
     targetLanguage: 'ar',
+    examTrack: 'mcq',
+    rescueMode: true,
     customInstructions: '',
   });
 
@@ -56,10 +73,8 @@ export function App() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [activeQuizId, setActiveQuizId] = useState<string | null>(null);
 
-  // Keep in-memory raw sources (never persisted in Firestore) so re-analyze / new quiz uses the real PDF
   const rawSourcesRef = useRef<Record<string, PendingSource>>({});
 
-  // Loading & error states
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isReanalyzing, setIsReanalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
@@ -67,13 +82,11 @@ export function App() {
   const [quizError, setQuizError] = useState<string | null>(null);
   const [isSavingCloud, setIsSavingCloud] = useState(false);
 
-  // Auth state
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  // Dark / Light reading mode
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem(DARK_MODE_KEY) === '1';
@@ -96,23 +109,31 @@ export function App() {
     }
   }, [isDarkMode]);
 
-  // Persist local cache whenever sessions change
   useEffect(() => {
     saveLocalSessions(sessions);
   }, [sessions]);
 
-  // Subscribe to Firebase Auth
+  useEffect(() => {
+    savePassCalculator(passCalc);
+  }, [passCalc]);
+
+  const studentProfileRef = useRef<StudentProfile | null>(studentProfile);
+  studentProfileRef.current = studentProfile;
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
       if (nextUser) {
         try {
-          await ensureUserProfile({
-            uid: nextUser.uid,
-            email: nextUser.email,
-            displayName: nextUser.displayName,
-          });
+          await ensureUserProfile(
+            {
+              uid: nextUser.uid,
+              email: nextUser.email,
+              displayName: nextUser.displayName,
+            },
+            studentProfileRef.current || undefined
+          );
           const cloudSessions = await fetchUserSessions(nextUser.uid);
           if (cloudSessions.length > 0) {
             setSessions((prev) => {
@@ -128,6 +149,27 @@ export function App() {
     });
     return unsub;
   }, []);
+
+  const passPct = useMemo(() => {
+    const total = Math.max(10, passCalc.totalMarks || 100);
+    return Math.round((Math.min(total, Math.max(1, passCalc.passMarks || 50)) / total) * 100);
+  }, [passCalc]);
+
+  const handleCompleteOnboarding = (profile: StudentProfile) => {
+    setStudentProfile(profile);
+    saveStudentProfile(profile);
+    setIsEditingProfile(false);
+    if (user) {
+      void ensureUserProfile(
+        {
+          uid: user.uid,
+          email: user.email,
+          displayName: user.displayName,
+        },
+        profile
+      ).catch((err) => console.error('Profile cloud sync skipped:', err));
+    }
+  };
 
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === activeSessionId) || sessions[0] || null,
@@ -195,6 +237,8 @@ export function App() {
         dialect: preferences.dialect,
         focus: preferences.focus,
         targetLanguage: preferences.targetLanguage,
+        examTrack: preferences.examTrack,
+        rescueMode: preferences.rescueMode,
         fileSizeBytes: source.fileSizeBytes,
         explanation: result.explanation,
         translation: result.translation,
@@ -217,7 +261,6 @@ export function App() {
       setWorkspaceTab(preferences.focus === 'translate' ? 'translate' : 'explain');
       setActiveView('workspace');
 
-      // Save immediately to Firestore if signed in
       let savedSession = newSession;
       if (user) {
         try {
@@ -231,24 +274,27 @@ export function App() {
         }
       }
 
-      // Optionally generate an initial 8-question interactive quiz automatically
       if (generateQuizAfter) {
         setIsGeneratingQuiz(true);
+        const mappedQuizType = EXAM_TRACK_TO_QUIZ_TYPE[preferences.examTrack];
         try {
           const quizRes = await generateQuizFromStudy({
             sourceType: 'notes',
             notesContext: buildNotesContext(savedSession),
-            questionType: 'mixed',
-            difficulty: preferences.level === 'exam' ? 'hard' : 'medium',
+            questionType: mappedQuizType,
+            difficulty: preferences.rescueMode ? 'medium' : preferences.level === 'exam' ? 'hard' : 'medium',
             dialect: preferences.dialect,
             count: 8,
+            customFocus: preferences.rescueMode
+              ? 'أسئلة ليلة الامتحان الأهم للنجاح السريع'
+              : '',
           });
           const quizObj: StudyQuiz = {
             id: generateClientId('quiz'),
             sessionId: newId,
             title: quizRes.quizTitle,
-            difficulty: preferences.level === 'exam' ? 'hard' : 'medium',
-            questionType: 'mixed',
+            difficulty: preferences.rescueMode ? 'medium' : preferences.level === 'exam' ? 'hard' : 'medium',
+            questionType: mappedQuizType,
             questions: quizRes.questions,
             lastScorePct: 0,
             lastCorrect: 0,
@@ -311,7 +357,11 @@ export function App() {
             fileSizeBytes: activeSession.fileSizeBytes,
           };
 
-      const result = await analyzeStudySource(sourceToUse, next);
+      const result = await analyzeStudySource(sourceToUse, {
+        ...next,
+        examTrack: activeSession.examTrack || preferences.examTrack,
+        rescueMode: activeSession.rescueMode ?? preferences.rescueMode,
+      });
       const updatedSession: StudySession = {
         ...activeSession,
         title: result.title || activeSession.title,
@@ -525,6 +575,17 @@ export function App() {
     }
   };
 
+  // Show student onboarding entry screen on first visit or when editing profile
+  if (!studentProfile || isEditingProfile) {
+    return (
+      <StudentOnboarding
+        initialProfile={studentProfile}
+        onComplete={handleCompleteOnboarding}
+        submitLabel={isEditingProfile ? 'حفظ التعديلات والمتابعة' : 'ادخل وابدأ المذاكرة'}
+      />
+    );
+  }
+
   return (
     <div
       dir="rtl"
@@ -547,8 +608,11 @@ export function App() {
       <main className="flex-1">
         {activeView === 'home' && (
           <HomeUploadView
+            studentProfile={studentProfile}
             preferences={preferences}
             onPreferencesChange={setPreferences}
+            passCalc={passCalc}
+            onPassCalcChange={setPassCalc}
             onAnalyze={handleAnalyze}
             isAnalyzing={isAnalyzing}
             errorMessage={analyzeError}
@@ -578,6 +642,7 @@ export function App() {
             isSavingCloud={isSavingCloud}
             onSaveToCloud={() => void handleSaveActiveToCloud()}
             onGoHome={() => setActiveView('home')}
+            passPct={passPct}
           />
         )}
 
@@ -595,11 +660,15 @@ export function App() {
             isGenerating={isGeneratingQuiz}
             errorMessage={quizError}
             onGoUpload={() => setActiveView('home')}
+            passCalc={passCalc}
+            onPassCalcChange={setPassCalc}
           />
         )}
 
         {activeView === 'library' && (
           <LibraryView
+            studentProfile={studentProfile}
+            onEditProfile={() => setIsEditingProfile(true)}
             sessions={sessions}
             onOpenSession={(s) => void handleOpenSession(s)}
             onDeleteSession={handleDeleteSession}
@@ -617,7 +686,7 @@ export function App() {
       <footer className="mt-16 border-t border-[#E5E7EB] bg-white py-6 dark:border-[#232B36] dark:bg-[#0E1116] no-print">
         <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-2 px-5 text-xs text-[#5B6472] sm:flex-row sm:px-8 dark:text-[#94A3B8]">
           <span>مُذاكِر — مساحة عربية لترجمة وشرح ملفات الـ PDF وبناء الأسئلة التفاعلية</span>
-          <span>ذاكر بهدوء، افهم بعمق</span>
+          <span>بالتوفيق في امتحاناتك يا {studentProfile.name.split(' ')[0]}</span>
         </div>
       </footer>
     </div>

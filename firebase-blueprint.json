@@ -2,7 +2,7 @@
   "entities": {
     "StudyUserProfile": {
       "title": "StudyUserProfile",
-      "description": "Private student profile with preferred explanation level and language style.",
+      "description": "Private student profile with identity, college/university info, phone (owner-only PII), and study preferences.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -22,7 +22,23 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 80,
-          "description": "Student display name."
+          "description": "Student full name."
+        },
+        "faculty": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Student college or faculty name."
+        },
+        "university": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Student university name."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^$|^[0-9+\\-\\s()]{7,24}$",
+          "description": "Private student phone number (owner-only PII)."
         },
         "defaultLevel": {
           "type": "string",
@@ -41,7 +57,18 @@
           "format": "date-time"
         }
       },
-      "required": ["ownerId", "email", "name", "defaultLevel", "defaultDialect", "createdAt", "updatedAt"]
+      "required": [
+        "ownerId",
+        "email",
+        "name",
+        "faculty",
+        "university",
+        "phone",
+        "defaultLevel",
+        "defaultDialect",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "StudySessionDoc": {
       "title": "StudySessionDoc",
@@ -255,7 +282,7 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/StudyUserProfile" },
-      "description": "Private student account profile and default study preferences."
+      "description": "Private student account profile (owner-only PII: email, phone, college, university) and default study preferences."
     },
     "/users/{userId}/sessions/{sessionId}": {
       "schema": { "$ref": "#/entities/StudySessionDoc" },

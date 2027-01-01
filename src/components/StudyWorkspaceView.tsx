@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { formatBytesArabic } from '../services/studyApi';
 import {
   DIALECT_LABELS,
+  EXAM_TRACK_LABELS,
   FOCUS_LABELS,
   LEVEL_LABELS,
   TARGET_LANG_LABELS,
@@ -62,6 +63,7 @@ interface StudyWorkspaceViewProps {
   isSavingCloud: boolean;
   onSaveToCloud: () => void;
   onGoHome: () => void;
+  passPct?: number;
 }
 
 const TABS: Array<{ id: WorkspaceTab; label: string }> = [
@@ -92,6 +94,7 @@ export function StudyWorkspaceView({
   isSavingCloud,
   onSaveToCloud,
   onGoHome,
+  passPct = 50,
 }: StudyWorkspaceViewProps) {
   const [fontScale, setFontScale] = useState(1);
   const [copied, setCopied] = useState(false);
@@ -171,6 +174,7 @@ export function StudyWorkspaceView({
           <p className="text-xs font-medium text-[#0F5C6E] dark:text-[#4BB5C9]">
             {session.subject || 'مادة دراسية'} · {LEVEL_LABELS[session.level]} ·{' '}
             {DIALECT_LABELS[session.dialect]}
+            {session.examTrack ? ` · ${EXAM_TRACK_LABELS[session.examTrack]}` : ''}
           </p>
           <h1 className="mt-1.5 text-2xl font-extrabold leading-snug text-[#111827] sm:text-3xl dark:text-[#F1F5F9]">
             {session.title}
@@ -536,6 +540,8 @@ export function StudyWorkspaceView({
             onRecordResult={onRecordQuizResult}
             isGenerating={isGeneratingQuiz}
             errorMessage={quizError}
+            passPct={passPct}
+            defaultExamTrack={session.examTrack}
           />
         )}
       </div>

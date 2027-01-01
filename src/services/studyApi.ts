@@ -1,10 +1,12 @@
 import type {
   Flashcard,
   KeyTerm,
+  PassCalculatorState,
   PendingSource,
   QuizDifficulty,
   QuizQuestion,
   QuizType,
+  StudentProfile,
   StudyDialect,
   StudyLevel,
   StudyPreferences,
@@ -68,6 +70,8 @@ export async function analyzeStudySource(
       dialect: prefs.dialect,
       focus: prefs.focus,
       targetLanguage: prefs.targetLanguage,
+      examTrack: prefs.examTrack,
+      rescueMode: prefs.rescueMode,
       customInstructions: prefs.customInstructions,
     }),
   });
@@ -161,6 +165,58 @@ export function saveLocalSessions(sessions: StudySession[]): void {
     localStorage.setItem(LOCAL_SESSIONS_KEY, JSON.stringify(trimmed));
   } catch {
     // Ignore storage quota errors gracefully
+  }
+}
+
+const STUDENT_PROFILE_KEY = 'muzakir_student_profile_v1';
+const PASS_CALC_KEY = 'muzakir_pass_calc_v1';
+
+export function loadStudentProfile(): StudentProfile | null {
+  try {
+    const raw = localStorage.getItem(STUDENT_PROFILE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StudentProfile>;
+    if (!parsed.name || !parsed.faculty || !parsed.university || !parsed.phone) return null;
+    return {
+      name: String(parsed.name).slice(0, 80),
+      faculty: String(parsed.faculty).slice(0, 120),
+      university: String(parsed.university).slice(0, 120),
+      phone: String(parsed.phone).slice(0, 24),
+      savedAtMs: Number(parsed.savedAtMs || Date.now()),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveStudentProfile(profile: StudentProfile): void {
+  try {
+    localStorage.setItem(STUDENT_PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadPassCalculator(): PassCalculatorState {
+  try {
+    const raw = localStorage.getItem(PASS_CALC_KEY);
+    if (!raw) return { totalMarks: 100, passMarks: 50, currentMarks: 18 };
+    const parsed = JSON.parse(raw) as Partial<PassCalculatorState>;
+    return {
+      totalMarks: Math.max(10, Math.min(1000, Number(parsed.totalMarks || 100))),
+      passMarks: Math.max(1, Math.min(1000, Number(parsed.passMarks || 50))),
+      currentMarks: Math.max(0, Math.min(1000, Number(parsed.currentMarks ?? 0))),
+    };
+  } catch {
+    return { totalMarks: 100, passMarks: 50, currentMarks: 18 };
+  }
+}
+
+export function savePassCalculator(calc: PassCalculatorState): void {
+  try {
+    localStorage.setItem(PASS_CALC_KEY, JSON.stringify(calc));
+  } catch {
+    // ignore
   }
 }
 
