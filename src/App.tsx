@@ -1,13 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  onAuthStateChanged,
-  sendEmailVerification,
-  signOut,
-  type User as FirebaseUser,
-} from 'firebase/auth';
-import { MailCheck, User } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
 import { AccountSettingsModal } from './components/AccountSettingsModal';
-import { AuthGateView } from './components/AuthGateView';
 import { BodyOnboardingView } from './components/BodyOnboardingView';
 import { CreatineProtocolView } from './components/CreatineProtocolView';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -26,6 +19,8 @@ import {
   DEFAULT_WORKOUT_STATS,
   defaultHabits,
   GOAL_OPTIONS,
+  SEED_WEIGHT_LOG,
+  STORAGE_KEYS,
   todayIso,
   type DailyHabits,
   type GymReminderSettings,
@@ -34,176 +29,74 @@ import {
   type WeightEntry,
   type WorkoutStats,
 } from './data/fitness';
-import { type PlanId, type SubscriptionRequest } from './data/plans';
-import { auth } from './firebase';
 import {
-  addWeightEntryInFirestore,
-  deleteWeightEntryInFirestore,
-  loadOrCreateUserWorkspace,
-  saveDailyHabitsInFirestore,
-  updateBodyProfileInFirestore,
-  updateReminderSettingsInFirestore,
-  updateWorkoutStatsInFirestore,
-} from './services/firestoreService';
+  ACTIVE_PLAN_KEY,
+  SUB_REQUESTS_KEY,
+  type PlanId,
+  type SubscriptionRequest,
+} from './data/plans';
 
 type ActiveTab = 'goal' | 'nutrition' | 'workout' | 'creatine' | 'quran' | 'plans';
+const ONBOARDING_KEY = 'azm_onboarding_done_v1';
 
-function EmailVerificationGate({
-  user,
-  onVerified,
-  onLogout,
-}: {
-  user: FirebaseUser;
-  onVerified: () => void;
-  onLogout: () => void;
-}) {
-  const [status, setStatus] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const handleCheck = async () => {
-    setBusy(true);
-    setStatus(null);
-    try {
-      await user.reload();
-      await user.getIdToken(true);
-      if (auth.currentUser?.emailVerified) {
-        onVerified();
-      } else {
-        setStatus('لم يتم تفعيل البريد الإلكتروني بعد — افتح الرسالة في بريدك واضغط رابط التفعيل.');
-      }
-    } catch {
-      setStatus('تعذر التحقق الآن، حاول مرة أخرى.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleResend = async () => {
-    setBusy(true);
-    setStatus(null);
-    try {
-      await sendEmailVerification(user);
-      setStatus('تم إعادة إرسال رابط التفعيل إلى بريدك الإلكتروني.');
-    } catch {
-      setStatus('انتظر دقيقة قبل إعادة إرسال رابط التفعيل.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div
-      dir="rtl"
-      className="flex min-h-screen items-center justify-center bg-[#0D100F] p-5 text-[#F5F6F2]"
-    >
-      <div className="w-full max-w-md rounded-2xl border border-[#D4F542]/40 bg-[#151A17] p-7 text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#D4F542] text-[#0D100F]">
-          <MailCheck className="h-7 w-7" />
-        </div>
-        <h1 className="mt-4 text-2xl font-extrabold text-[#F5F6F2]">فعّل بريدك الإلكتروني</h1>
-        <p className="mt-2 text-sm leading-relaxed text-[#A3ADA6]">
-          أرسلنا رابط تفعيل إلى{' '}
-          <span className="font-mono-num font-bold text-[#F5F6F2]" dir="ltr">
-            {user.email}
-          </span>
-          . هذه الخطوة مطلوبة لحماية بياناتك وعزل حسابك في Firestore.
-        </p>
-
-        {status && (
-          <p className="mt-4 rounded-xl border border-[#2B352F] bg-[#0D100F] px-3 py-2.5 text-xs text-[#D4F542]">
-            {status}
-          </p>
-        )}
-
-        <div className="mt-6 flex flex-col gap-2.5">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleCheck}
-            className="w-full rounded-xl bg-[#D4F542] px-5 py-3.5 text-sm font-extrabold text-[#0D100F] hover:bg-[#C3E530] disabled:opacity-60"
-          >
-            {busy ? 'جاري التحقق...' : 'فعّلت بريدي الإلكتروني — متابعة'}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleResend}
-            className="w-full rounded-xl border border-[#2A352D] bg-[#0D100F] px-5 py-3 text-xs font-bold text-[#CBD3CD] hover:border-[#D4F542]"
-          >
-            إعادة إرسال رابط التفعيل
-          </button>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="mt-1 text-xs font-medium text-[#88938B] hover:text-red-300"
-          >
-            تسجيل الخروج / تغيير البريد
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+function readStored<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
 }
 
-function AuthenticatedWorkspace({
-  user,
-  onLogout,
-}: {
-  user: FirebaseUser;
-  onLogout: () => void;
-}) {
-  const uid = user.uid;
+function writeStored<T>(key: string, value: T): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function AzmApp() {
   const [tab, setTab] = useState<ActiveTab>('goal');
-  const [accountModalSection, setAccountModalSection] = useState<'account' | 'body' | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const [hydrating, setHydrating] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  const [profile, setProfile] = useState<UserProfile>({
-    ...DEFAULT_PROFILE,
-    name: user.displayName || user.email?.split('@')[0] || 'بطل عزم',
-  });
-  const [onboardingComplete, setOnboardingComplete] = useState(false);
-  const [weightLog, setWeightLog] = useState<WeightEntry[]>([]);
-  const [habits, setHabits] = useState<DailyHabits>(defaultHabits());
-  const habitsExistsRef = useRef(false);
-  const [currentPlanId, setCurrentPlanId] = useState<PlanId>('free');
-  const [subRequests, setSubRequests] = useState<SubscriptionRequest[]>([]);
-  const [reminderSettings, setReminderSettings] = useState<GymReminderSettings>(
-    DEFAULT_REMINDER_SETTINGS
+  const [onboardingDone, setOnboardingDone] = useState<boolean>(() =>
+    readStored<boolean>(ONBOARDING_KEY, false)
   );
-  const [workoutStats, setWorkoutStats] = useState<WorkoutStats>(DEFAULT_WORKOUT_STATS);
+  const [profile, setProfile] = useState<UserProfile>(() =>
+    readStored<UserProfile>(STORAGE_KEYS.profile, DEFAULT_PROFILE)
+  );
+  const [weightLog, setWeightLog] = useState<WeightEntry[]>(() =>
+    readStored<WeightEntry[]>(STORAGE_KEYS.weightLog, SEED_WEIGHT_LOG)
+  );
+  const [habits, setHabits] = useState<DailyHabits>(() => {
+    const stored = readStored<DailyHabits>(STORAGE_KEYS.habits, defaultHabits());
+    return stored.date === todayIso() ? stored : defaultHabits();
+  });
+  const [currentPlanId, setCurrentPlanId] = useState<PlanId>(() =>
+    readStored<PlanId>(ACTIVE_PLAN_KEY, 'free')
+  );
+  const [subRequests, setSubRequests] = useState<SubscriptionRequest[]>(() =>
+    readStored<SubscriptionRequest[]>(SUB_REQUESTS_KEY, [])
+  );
+  const [reminderSettings, setReminderSettings] = useState<GymReminderSettings>(() =>
+    readStored<GymReminderSettings>(STORAGE_KEYS.reminder, DEFAULT_REMINDER_SETTINGS)
+  );
+  const [workoutStats, setWorkoutStats] = useState<WorkoutStats>(() =>
+    readStored<WorkoutStats>(STORAGE_KEYS.workoutStats, DEFAULT_WORKOUT_STATS)
+  );
   const [forceOpenArrival, setForceOpenArrival] = useState(false);
   const [autoStartVip, setAutoStartVip] = useState(false);
 
-  // Hydrate all private per-user state from Firestore on sign-in
-  useEffect(() => {
-    let active = true;
-    setHydrating(true);
-    setLoadError(null);
-    loadOrCreateUserWorkspace(user)
-      .then((data) => {
-        if (!active) return;
-        setProfile(data.profile);
-        setOnboardingComplete(data.onboardingComplete);
-        setReminderSettings(data.reminderSettings);
-        setWorkoutStats(data.workoutStats);
-        setWeightLog(data.weightLog);
-        setHabits(data.habits);
-        habitsExistsRef.current = data.habitsDocExists;
-      })
-      .catch((err) => {
-        if (!active) return;
-        console.error(err);
-        setLoadError('تعذر تحميل بيانات حسابك من Firestore. تحقق من الإنترنت وأعد المحاولة.');
-      })
-      .finally(() => {
-        if (active) setHydrating(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [user]);
+  useEffect(() => writeStored(ONBOARDING_KEY, onboardingDone), [onboardingDone]);
+  useEffect(() => writeStored(STORAGE_KEYS.profile, profile), [profile]);
+  useEffect(() => writeStored(STORAGE_KEYS.weightLog, weightLog), [weightLog]);
+  useEffect(() => writeStored(STORAGE_KEYS.habits, habits), [habits]);
+  useEffect(() => writeStored(ACTIVE_PLAN_KEY, currentPlanId), [currentPlanId]);
+  useEffect(() => writeStored(SUB_REQUESTS_KEY, subRequests), [subRequests]);
+  useEffect(() => writeStored(STORAGE_KEYS.reminder, reminderSettings), [reminderSettings]);
+  useEffect(() => writeStored(STORAGE_KEYS.workoutStats, workoutStats), [workoutStats]);
 
   const plan = useMemo(() => calculatePlan(profile), [profile]);
   const todayWorkout = useMemo(() => {
@@ -213,97 +106,42 @@ function AuthenticatedWorkspace({
   }, [profile.daysPerWeek, profile.goal]);
   const goalLabel = GOAL_OPTIONS.find((g) => g.key === profile.goal)?.label ?? '';
 
-  if (hydrating) {
-    return (
-      <div
-        dir="rtl"
-        className="flex min-h-screen items-center justify-center bg-[#0D100F] text-[#F5F6F2]"
-      >
-        <p className="text-sm font-bold text-[#D4F542]">جاري تحميل بيانات حسابك...</p>
-      </div>
-    );
-  }
-
-  if (loadError) {
-    return (
-      <div
-        dir="rtl"
-        className="flex min-h-screen items-center justify-center bg-[#0D100F] p-5 text-[#F5F6F2]"
-      >
-        <div className="w-full max-w-md rounded-2xl border border-red-500/35 bg-[#151A17] p-6 text-center">
-          <p className="text-sm font-bold text-red-300">{loadError}</p>
-          <div className="mt-4 flex justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="rounded-xl bg-[#D4F542] px-5 py-2.5 text-xs font-extrabold text-[#0D100F]"
-            >
-              إعادة المحاولة
-            </button>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="rounded-xl border border-[#2A352D] px-4 py-2.5 text-xs text-[#CBD3CD]"
-            >
-              تسجيل الخروج
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const handleChangeProfile = (patch: Partial<UserProfile>) => {
     setProfile((prev) => ({ ...prev, ...patch }));
   };
 
-  const handleSaveProfileNow = async (nextOnboarding = onboardingComplete) => {
-    await updateBodyProfileInFirestore(uid, profile, nextOnboarding);
+  const handleCompleteOnboarding = () => {
+    setWeightLog((prev) =>
+      prev.length > 0
+        ? prev
+        : [
+            {
+              id: `w-start-${Date.now()}`,
+              date: todayIso(),
+              weightKg: profile.currentWeightKg,
+            },
+          ]
+    );
+    setOnboardingDone(true);
   };
 
-  const handleCompleteOnboarding = async () => {
-    await updateBodyProfileInFirestore(uid, profile, true);
-    const startEntry: WeightEntry = {
-      id: `w-start-${Date.now()}`,
-      date: todayIso(),
-      weightKg: profile.currentWeightKg,
-    };
-    await addWeightEntryInFirestore(uid, startEntry);
-    setWeightLog((prev) => (prev.length === 0 ? [startEntry] : prev));
-    setOnboardingComplete(true);
+  const handleResetOnboarding = () => {
+    setOnboardingDone(false);
   };
 
-  if (!onboardingComplete) {
+  if (!onboardingDone) {
     return (
       <BodyOnboardingView
-        accountName={profile.name}
+        accountName={profile.name || 'بطل عزم'}
         profile={profile}
         onChangeProfile={handleChangeProfile}
-        onComplete={() => {
-          void handleCompleteOnboarding();
-        }}
+        onComplete={handleCompleteOnboarding}
       />
     );
   }
 
-  const handleChangeDaysAndPersist = (days: 3 | 4 | 5 | 6) => {
-    const next = { ...profile, daysPerWeek: days };
-    setProfile(next);
-    void updateBodyProfileInFirestore(uid, next, true);
-  };
-
-  const handleChangeProfileAndPersistInline = (patch: Partial<UserProfile>) => {
-    const next = { ...profile, ...patch };
-    setProfile(next);
-    void updateBodyProfileInFirestore(uid, next, true);
-  };
-
   const handleUpdateReminder = (patch: Partial<GymReminderSettings>) => {
-    setReminderSettings((prev) => {
-      const next = { ...prev, ...patch };
-      void updateReminderSettingsInFirestore(uid, next);
-      return next;
-    });
+    setReminderSettings((prev) => ({ ...prev, ...patch }));
   };
 
   const handleCompleteSession = (durationMinutes: number) => {
@@ -316,78 +154,55 @@ function AuthenticatedWorkspace({
           : prev.lastCompletedDate === yesterday
             ? prev.streakDays + 1
             : 1;
-      const next: WorkoutStats = {
+      return {
         totalSessions: prev.totalSessions + 1,
         totalMinutes: prev.totalMinutes + Math.max(1, durationMinutes),
         streakDays: nextStreak,
         lastCompletedDate: today,
       };
-      void updateWorkoutStatsInFirestore(uid, next);
-      return next;
     });
-  };
-
-  const persistHabits = (next: DailyHabits) => {
-    const existed = habitsExistsRef.current;
-    habitsExistsRef.current = true;
-    void saveDailyHabitsInFirestore(uid, next, existed);
   };
 
   const handleAddWeight = (entry: WeightEntry) => {
     setWeightLog((prev) => [...prev, entry]);
-    void addWeightEntryInFirestore(uid, entry);
   };
 
   const handleDeleteWeight = (id: string) => {
     setWeightLog((prev) => prev.filter((item) => item.id !== id));
-    void deleteWeightEntryInFirestore(uid, id);
   };
 
   const handleToggleMeal = (slot: MealSlotKey) => {
-    setHabits((prev) => {
-      const next: DailyHabits = {
-        ...prev,
-        mealsDone: {
-          ...prev.mealsDone,
-          [slot]: !prev.mealsDone[slot],
-        },
-      };
-      persistHabits(next);
-      return next;
-    });
+    setHabits((prev) => ({
+      ...prev,
+      mealsDone: {
+        ...prev.mealsDone,
+        [slot]: !prev.mealsDone[slot],
+      },
+    }));
   };
 
   const handleToggleExercise = (key: string) => {
-    setHabits((prev) => {
-      const next: DailyHabits = {
-        ...prev,
-        exercisesDone: {
-          ...prev.exercisesDone,
-          [key]: !prev.exercisesDone[key],
-        },
-      };
-      persistHabits(next);
-      return next;
-    });
+    setHabits((prev) => ({
+      ...prev,
+      exercisesDone: {
+        ...prev.exercisesDone,
+        [key]: !prev.exercisesDone[key],
+      },
+    }));
   };
 
   const handleToggleCreatine = () => {
-    setHabits((prev) => {
-      const next: DailyHabits = { ...prev, creatineTaken: !prev.creatineTaken };
-      persistHabits(next);
-      return next;
-    });
+    setHabits((prev) => ({
+      ...prev,
+      creatineTaken: !prev.creatineTaken,
+    }));
   };
 
   const handleUpdateWater = (delta: number) => {
-    setHabits((prev) => {
-      const next: DailyHabits = {
-        ...prev,
-        waterGlasses: Math.max(0, Math.min(28, prev.waterGlasses + delta)),
-      };
-      persistHabits(next);
-      return next;
-    });
+    setHabits((prev) => ({
+      ...prev,
+      waterGlasses: Math.max(0, Math.min(28, prev.waterGlasses + delta)),
+    }));
   };
 
   const navItems: Array<{ key: ActiveTab; label: string }> = [
@@ -398,7 +213,7 @@ function AuthenticatedWorkspace({
     { key: 'quran', label: 'التلاوات' },
   ];
 
-  const firstName = profile.name.split(/\s+/)[0] || profile.name;
+  const firstName = (profile.name || 'بطل عزم').split(/\s+/)[0] || 'بطل';
 
   return (
     <div dir="rtl" className="flex min-h-screen flex-col bg-[#0D100F] text-[#F5F6F2]">
@@ -435,12 +250,12 @@ function AuthenticatedWorkspace({
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              onClick={() => setAccountModalSection('account')}
+              onClick={() => setSettingsOpen(true)}
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#2A352D] bg-[#151A17] px-3 py-2 text-xs font-bold text-[#F5F6F2] transition-colors hover:border-[#D4F542]"
-              aria-label="حسابي وبيانات الجسم"
+              aria-label="تعديل بيانات الجسم"
             >
-              <User className="h-3.5 w-3.5 text-[#D4F542]" />
-              <span className="max-w-[84px] truncate">{firstName}</span>
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[#D4F542]" />
+              <span className="hidden sm:inline">بياناتي</span>
             </button>
             <button
               type="button"
@@ -480,12 +295,12 @@ function AuthenticatedWorkspace({
             weightLog={weightLog}
             todayWorkoutTitle={todayWorkout.title}
             gymTime={reminderSettings.gymTime}
-            onChangeProfile={handleChangeProfileAndPersistInline}
+            onChangeProfile={handleChangeProfile}
             onAddWeight={handleAddWeight}
             onDeleteWeight={handleDeleteWeight}
             onGoToSection={setTab}
             onTriggerArrival={() => setForceOpenArrival(true)}
-            onOpenBodySettings={() => setAccountModalSection('body')}
+            onOpenBodySettings={() => setSettingsOpen(true)}
           />
         )}
 
@@ -505,12 +320,12 @@ function AuthenticatedWorkspace({
             workoutStats={workoutStats}
             autoStartVip={autoStartVip}
             onClearAutoStartVip={() => setAutoStartVip(false)}
-            onChangeDays={handleChangeDaysAndPersist}
+            onChangeDays={(days) => handleChangeProfile({ daysPerWeek: days })}
             onToggleExercise={handleToggleExercise}
             onUpdateReminder={handleUpdateReminder}
             onCompleteSession={handleCompleteSession}
             onTriggerArrivalTest={() => setForceOpenArrival(true)}
-            onGoToGoal={() => setAccountModalSection('body')}
+            onGoToGoal={() => setSettingsOpen(true)}
           />
         )}
 
@@ -519,7 +334,7 @@ function AuthenticatedWorkspace({
             profile={profile}
             plan={plan}
             habits={habits}
-            onChangeProfile={handleChangeProfileAndPersistInline}
+            onChangeProfile={handleChangeProfile}
             onToggleCreatineTaken={handleToggleCreatine}
             onUpdateWater={handleUpdateWater}
           />
@@ -544,11 +359,11 @@ function AuthenticatedWorkspace({
 
       <footer className="border-t border-[#232B26] bg-[#0D100F]">
         <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-3 px-4 py-6 text-xs text-[#88938B] sm:flex-row sm:px-6">
-          <p>© 2026 عزم · بيانات كل حساب معزولة ومحفوظة في Firebase Firestore.</p>
+          <p>© 2026 عزم · يعمل فورًا وأوفلاين بالكامل وبياناتك محفوظة على جهازك.</p>
           <div className="flex items-center gap-4">
             <button
               type="button"
-              onClick={() => setAccountModalSection('body')}
+              onClick={() => setSettingsOpen(true)}
               className="whitespace-nowrap text-[#CBD3CD] hover:text-[#D4F542]"
             >
               تعديل بيانات الجسم
@@ -578,18 +393,14 @@ function AuthenticatedWorkspace({
         }}
       />
 
-      {accountModalSection && (
+      {settingsOpen && (
         <AccountSettingsModal
-          userEmail={user.email || ''}
-          emailVerified={user.emailVerified}
           profile={profile}
           plan={plan}
-          initialSection={accountModalSection}
           onChangeProfile={handleChangeProfile}
-          onSaveBodyProfile={() => handleSaveProfileNow(true)}
-          onLogout={onLogout}
+          onResetAllData={handleResetOnboarding}
           onOpenPlans={() => setTab('plans')}
-          onClose={() => setAccountModalSection(null)}
+          onClose={() => setSettingsOpen(false)}
         />
       )}
 
@@ -599,65 +410,9 @@ function AuthenticatedWorkspace({
 }
 
 export default function App() {
-  const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [verifiedNonce, setVerifiedNonce] = useState(0);
-
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setFirebaseUser(u);
-      setAuthReady(true);
-    });
-    return unsub;
-  }, []);
-
-  const handleLogout = async () => {
-    await signOut(auth);
-  };
-
-  if (!authReady) {
-    return (
-      <div
-        dir="rtl"
-        className="flex min-h-screen items-center justify-center bg-[#0D100F] text-[#F5F6F2]"
-      >
-        <p className="text-sm font-bold text-[#D4F542]">جاري التحقق من الحساب...</p>
-      </div>
-    );
-  }
-
-  if (!firebaseUser) {
-    return (
-      <ErrorBoundary>
-        <AuthGateView />
-      </ErrorBoundary>
-    );
-  }
-
-  if (!firebaseUser.emailVerified) {
-    return (
-      <ErrorBoundary>
-        <EmailVerificationGate
-          key={verifiedNonce}
-          user={firebaseUser}
-          onVerified={() => setVerifiedNonce((n) => n + 1)}
-          onLogout={() => {
-            void handleLogout();
-          }}
-        />
-      </ErrorBoundary>
-    );
-  }
-
   return (
     <ErrorBoundary>
-      <AuthenticatedWorkspace
-        key={firebaseUser.uid}
-        user={firebaseUser}
-        onLogout={() => {
-          void handleLogout();
-        }}
-      />
+      <AzmApp />
     </ErrorBoundary>
   );
 }
