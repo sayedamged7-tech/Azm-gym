@@ -7,6 +7,7 @@ import {
   type Gender,
   type GoalType,
   type UserProfile,
+  type WorkoutLocation,
 } from '../data/fitness';
 
 interface BodyOnboardingViewProps {
@@ -183,6 +184,127 @@ export function BodyOnboardingView({
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Workout Location: Gym vs Free Home */}
+          <div>
+            <p className="mb-2 text-xs font-medium text-[#A3ADA6]">
+              هتتمرن فين؟ (لو مش معاك اشتراك جيم اختار في البيت)
+            </p>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {([
+                { key: 'gym', title: 'في الجيم (بأوزان)', desc: 'جدول كامل للأجهزة والبار والدمبل مع يوم مستقل للسواعد.' },
+                { key: 'home', title: 'في البيت (بدون فلوس أو أدوات)', desc: 'تمارين تخسيس ونحت بوزن الجسم للبنات والرجالة.' },
+              ] as Array<{ key: WorkoutLocation; title: string; desc: string }>).map((loc) => (
+                <button
+                  key={loc.key}
+                  type="button"
+                  onClick={() => onChangeProfile({ workoutLocation: loc.key })}
+                  className={`rounded-xl border p-3.5 text-right transition-colors ${
+                    profile.workoutLocation === loc.key
+                      ? 'border-[#D4F542] bg-[#1C2416]'
+                      : 'border-[#232B26] bg-[#0D100F] hover:border-[#3A473E]'
+                  }`}
+                >
+                  <p
+                    className={`text-sm font-bold ${
+                      profile.workoutLocation === loc.key ? 'text-[#D4F542]' : 'text-[#F5F6F2]'
+                    }`}
+                  >
+                    {loc.title}
+                  </p>
+                  <p className="mt-1 text-xs text-[#9EA8A1]">{loc.desc}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Optional Accurate Body Measurements */}
+          <div className="rounded-xl border border-[#232B26] bg-[#0D100F]/60 p-4">
+            <p className="text-xs font-bold text-[#F5F6F2]">
+              مقاسات اختيارية لتحليل أدق لنسبة الدهون (معادلة Navy)
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-[11px] text-[#9EA8A1]">محيط الخصر (سم)</label>
+                <input
+                  type="number"
+                  min={45}
+                  max={190}
+                  value={profile.waistCm ?? ''}
+                  onChange={(e) =>
+                    onChangeProfile({ waistCm: e.target.value ? Number(e.target.value) : undefined })
+                  }
+                  placeholder="مثال: 85"
+                  className="font-mono-num w-full rounded-lg border border-[#2B352F] bg-[#0D100F] px-3 py-2 text-xs text-[#F5F6F2] outline-none focus:border-[#D4F542]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-[#9EA8A1]">محيط الرقبة (سم)</label>
+                <input
+                  type="number"
+                  min={22}
+                  max={65}
+                  value={profile.neckCm ?? ''}
+                  onChange={(e) =>
+                    onChangeProfile({ neckCm: e.target.value ? Number(e.target.value) : undefined })
+                  }
+                  placeholder="مثال: 38"
+                  className="font-mono-num w-full rounded-lg border border-[#2B352F] bg-[#0D100F] px-3 py-2 text-xs text-[#F5F6F2] outline-none focus:border-[#D4F542]"
+                />
+              </div>
+              {profile.gender === 'female' && (
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#9EA8A1]">محيط الأرداف (سم)</label>
+                  <input
+                    type="number"
+                    min={60}
+                    max={190}
+                    value={profile.hipCm ?? ''}
+                    onChange={(e) =>
+                      onChangeProfile({ hipCm: e.target.value ? Number(e.target.value) : undefined })
+                    }
+                    placeholder="مثال: 100"
+                    className="font-mono-num w-full rounded-lg border border-[#2B352F] bg-[#0D100F] px-3 py-2 text-xs text-[#F5F6F2] outline-none focus:border-[#D4F542]"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Health Screening */}
+          <div className="space-y-3 border-t border-[#232B26] pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-[#F5F6F2]">هل تعاني من أي مرض أو إصابة؟</p>
+                <p className="text-xs text-[#9EA8A1]">
+                  خطة التخسيس المباشرة مخصصة للأشخاص الأصحاء فقط؛ لو في مرض بنضبط الخطة بأمان.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeProfile({ hasMedicalCondition: !profile.hasMedicalCondition })
+                }
+                className={`rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
+                  profile.hasMedicalCondition
+                    ? 'border border-amber-400/60 bg-amber-500/20 text-amber-200'
+                    : 'bg-[#D4F542] text-[#0D100F]'
+                }`}
+              >
+                {profile.hasMedicalCondition ? 'نعم — توجد حالة صحية' : 'سليم والحمد لله'}
+              </button>
+            </div>
+            {profile.hasMedicalCondition && (
+              <input
+                type="text"
+                maxLength={120}
+                value={profile.medicalNotes ?? ''}
+                onChange={(e) => onChangeProfile({ medicalNotes: e.target.value })}
+                placeholder="ملاحظة مختصرة (مثال: ضغط، سكر، غدة، ألم ركبة)"
+                className="w-full rounded-lg border border-amber-500/40 bg-[#0D100F] px-3 py-2 text-xs text-[#F5F6F2] outline-none focus:border-amber-400"
+              />
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#232B26] pt-4">

@@ -20,6 +20,7 @@ import {
   type WorkoutDay,
 } from '../data/fitness';
 import { formatClock, playCoachTone } from '../utils/coachAudio';
+import { ExerciseIllustration } from './ExerciseIllustration';
 
 interface VipWorkoutSessionProps {
   day: WorkoutDay;
@@ -258,6 +259,12 @@ export function VipWorkoutSession({
                   {currentEx.name}
                 </h2>
 
+                <ExerciseIllustration
+                  exerciseId={currentEx.id}
+                  muscle={currentEx.muscle}
+                  className="mx-auto mt-4 aspect-[220/140] w-full max-w-[380px]"
+                />
+
                 <div className="mt-4 flex flex-wrap items-center gap-4 text-sm">
                   <div className="rounded-lg border border-[#232B26] bg-[#0D100F] px-3.5 py-2">
                     <span className="text-xs text-[#88938B]">المجموعات × التكرارات: </span>
@@ -435,12 +442,19 @@ export function VipWorkoutSession({
                 </div>
 
                 {nextEx && (
-                  <div className="mt-6 rounded-xl border border-[#232B26] bg-[#0D100F]/80 p-4 text-right">
-                    <p className="text-xs font-medium text-[#88938B]">التمرين القادم</p>
-                    <p className="mt-1 text-base font-bold text-[#F5F6F2]">{nextEx.name}</p>
-                    <p className="font-mono-num mt-1 text-xs text-[#D4F542]">
-                      {nextEx.muscle} · {nextEx.sets}
-                    </p>
+                  <div className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-[#232B26] bg-[#0D100F]/80 p-4 text-right">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-[#88938B]">التمرين القادم</p>
+                      <p className="mt-1 text-base font-bold text-[#F5F6F2]">{nextEx.name}</p>
+                      <p className="font-mono-num mt-1 text-xs text-[#D4F542]">
+                        {nextEx.muscle} · {nextEx.sets}
+                      </p>
+                    </div>
+                    <ExerciseIllustration
+                      exerciseId={nextEx.id}
+                      muscle={nextEx.muscle}
+                      className="h-[72px] w-[112px] shrink-0"
+                    />
                   </div>
                 )}
 

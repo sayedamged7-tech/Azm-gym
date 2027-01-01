@@ -1,19 +1,23 @@
 import { useEffect, useState } from 'react';
-import { Check, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Check, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   EGYPTIAN_GROCERY_ITEMS,
   EGYPTIAN_SWAPS,
+  FAT_LOSS_GUIDES,
   FITNESS_IMAGES,
   MEAL_SLOTS,
   type CalculatedPlan,
   type DailyHabits,
   type MealBudgetTier,
   type MealSlotKey,
+  type UserProfile,
 } from '../data/fitness';
 
 interface NutritionPlanViewProps {
+  profile: UserProfile;
   plan: CalculatedPlan;
   habits: DailyHabits;
+  onChangeProfile: (patch: Partial<UserProfile>) => void;
   onToggleMeal: (slot: MealSlotKey) => void;
 }
 
@@ -32,7 +36,13 @@ const TIER_BADGE_TEXT: Record<MealBudgetTier, string> = {
   high_protein: 'بروتيني عالي',
 };
 
-export function NutritionPlanView({ plan, habits, onToggleMeal }: NutritionPlanViewProps) {
+export function NutritionPlanView({
+  profile,
+  plan,
+  habits,
+  onChangeProfile,
+  onToggleMeal,
+}: NutritionPlanViewProps) {
   const [tier, setTier] = useState<'all' | MealBudgetTier>('budget');
   const [selectedIdx, setSelectedIdx] = useState<Record<MealSlotKey, number>>({
     breakfast: 0,
@@ -158,6 +168,72 @@ export function NutritionPlanView({ plan, habits, onToggleMeal }: NutritionPlanV
             />
           </div>
         </div>
+      </section>
+
+      {/* Health Screening & Gender-Specific Weight Loss Guide */}
+      <section
+        className={`rounded-2xl border p-5 sm:p-6 ${
+          profile.hasMedicalCondition
+            ? 'border-amber-500/45 bg-amber-500/10'
+            : 'border-[#2B372E] bg-[#151A17]'
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                profile.hasMedicalCondition
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : 'bg-[#1B2415] text-[#D4F542]'
+              }`}
+            >
+              {profile.hasMedicalCondition ? (
+                <AlertTriangle className="h-5 w-5" />
+              ) : (
+                <ShieldCheck className="h-5 w-5" />
+              )}
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-[#F5F6F2]">
+                {profile.hasMedicalCondition
+                  ? 'تنبيه صحي هام: تم ضبط الخطة على الثبات الآمن'
+                  : FAT_LOSS_GUIDES[profile.gender].title}
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-[#B2BDB5]">
+                {profile.hasMedicalCondition
+                  ? 'بما إنك أبلغت عن مرض مزمن أو إصابة (أو حمل/رضاعة)، لا يُنصح باتباع عجز سعرات أو دايت تخسيس تلقائي بدون استشارة طبيبك أو أخصائي تغذية علاجية.'
+                  : `${plan.fatLossPhaseNote} · معدل النزول الآمن المقترح لجسمك: ${plan.recommendedWeeklyLossKg} كجم أسبوعيًا.`}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              onChangeProfile({ hasMedicalCondition: !profile.hasMedicalCondition })
+            }
+            className={`shrink-0 rounded-lg border px-3.5 py-2 text-xs font-bold transition-colors ${
+              profile.hasMedicalCondition
+                ? 'border-amber-400/60 bg-[#0D100F] text-amber-200 hover:bg-amber-500/20'
+                : 'border-[#2A352D] bg-[#0D100F] text-[#CBD3CD] hover:border-[#D4F542] hover:text-[#D4F542]'
+            }`}
+          >
+            {profile.hasMedicalCondition
+              ? 'أنا سليم (تفعيل خطة التخسيس)'
+              : 'أعاني من مرض أو إصابة'}
+          </button>
+        </div>
+
+        {!profile.hasMedicalCondition && (
+          <ul className="mt-4 grid grid-cols-1 gap-2 border-t border-[#232B26] pt-4 text-xs leading-relaxed text-[#CFD6D1] md:grid-cols-2">
+            {FAT_LOSS_GUIDES[profile.gender].points.map((pt) => (
+              <li key={pt} className="flex items-start gap-2">
+                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#D4F542]" />
+                <span>{pt}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {/* Budget Tier Filter */}

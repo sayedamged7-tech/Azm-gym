@@ -5,6 +5,7 @@ import {
   Play,
   Plus,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import {
@@ -26,7 +27,7 @@ interface GoalPlannerViewProps {
   onChangeProfile: (patch: Partial<UserProfile>) => void;
   onAddWeight: (entry: WeightEntry) => void;
   onDeleteWeight: (id: string) => void;
-  onGoToSection: (tab: 'nutrition' | 'workout' | 'creatine') => void;
+  onGoToSection: (tab: 'nutrition' | 'workout' | 'creatine' | 'coach') => void;
   onTriggerArrival: () => void;
   onOpenBodySettings: () => void;
 }
@@ -122,6 +123,14 @@ export function GoalPlannerView({
               className="rounded-lg border border-[#2B352F] bg-[#151A17] px-4 py-2.5 text-sm font-semibold text-[#A3ADA6] transition-colors hover:border-[#415147] hover:text-white"
             >
               الكرياتين
+            </button>
+            <button
+              type="button"
+              onClick={() => onGoToSection('coach')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4F542]/50 bg-[#182015] px-4 py-2.5 text-sm font-bold text-[#D4F542] transition-colors hover:bg-[#22301C]"
+            >
+              <Sparkles className="h-4 w-4" />
+              المدرب الذكي AI
             </button>
           </div>
         </div>
@@ -241,57 +250,76 @@ export function GoalPlannerView({
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="flex flex-col justify-between rounded-xl border border-[#232B26] bg-[#151A17] p-6 lg:col-span-5">
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#F5F6F2]">مؤشر الجسم (BMI)</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-bold text-[#F5F6F2]">التحليل الدقيق لجسمك</h2>
               <button
                 type="button"
                 onClick={onOpenBodySettings}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#2A352D] bg-[#0D100F] px-3 py-1.5 text-xs font-bold text-[#D4F542] hover:border-[#D4F542]"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
-                تعديل بيانات الجسم
+                تعديل البيانات
               </button>
             </div>
 
-            <div className="flex items-baseline justify-between">
-              <div>
-                <p className="font-mono-num text-3xl font-semibold text-[#F5F6F2]">{plan.bmi}</p>
-                <p className="text-xs text-[#D4F542]">{plan.bmiLabel}</p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-lg border border-[#232B26] bg-[#0D100F] p-3">
+                <p className="text-[11px] text-[#88938B]">مؤشر الكتلة (BMI)</p>
+                <p className="font-mono-num mt-0.5 text-2xl font-bold text-[#F5F6F2]">{plan.bmi}</p>
+                <p className="text-[11px] text-[#D4F542]">{plan.bmiLabel}</p>
               </div>
-              <div className="text-left text-xs text-[#9EA8A1]">
-                <p>النطاق الصحي لطولك</p>
-                <p className="font-mono-num mt-0.5 text-sm font-semibold text-[#F5F6F2]">
-                  {plan.healthyMinKg} – {plan.healthyMaxKg} كجم
+              <div className="rounded-lg border border-[#232B26] bg-[#0D100F] p-3">
+                <p className="text-[11px] text-[#88938B]">
+                  نسبة الدهون ({plan.bodyFatSource === 'navy' ? 'Navy دقيقة' : 'تقديرية'})
+                </p>
+                <p className="font-mono-num mt-0.5 text-2xl font-bold text-[#D4F542]">
+                  {plan.bodyFatPct}%
+                </p>
+                <p className="font-mono-num text-[11px] text-[#A3ADA6]">
+                  عضل {plan.leanMassKg} / دهون {plan.fatMassKg} كجم
                 </p>
               </div>
             </div>
 
-            <div className="space-y-2.5 border-t border-[#232B26] pt-4 text-xs">
+            <div className="space-y-2 border-t border-[#232B26] pt-3.5 text-xs">
               <div className="flex justify-between text-[#A3ADA6]">
-                <span>الطول / الوزن الحالي</span>
+                <span>النطاق الصحي لطولك</span>
                 <span className="font-mono-num text-[#F5F6F2]">
-                  {profile.heightCm} سم · {profile.currentWeightKg} كجم
+                  {plan.healthyMinKg} – {plan.healthyMaxKg} كجم
                 </span>
               </div>
               <div className="flex justify-between text-[#A3ADA6]">
-                <span>معدل الحرق الأساسي (BMR)</span>
-                <span className="font-mono-num text-[#F5F6F2]">{plan.bmr} سعرة</span>
+                <span>الحرق الأساسي / الثبات اليومي</span>
+                <span className="font-mono-num text-[#F5F6F2]">
+                  {plan.bmr} / {plan.tdee} سعرة
+                </span>
               </div>
               <div className="flex justify-between text-[#A3ADA6]">
-                <span>سعرات الثبات اليومية (TDEE)</span>
-                <span className="font-mono-num text-[#F5F6F2]">{plan.tdee} سعرة</span>
-              </div>
-              <div className="flex justify-between text-[#A3ADA6]">
-                <span>الفارق للوصول للوزن المثالي</span>
+                <span>معدل النزول الآمن أسبوعيًا</span>
                 <span className="font-mono-num text-[#D4F542]">
-                  {plan.weightDiffKg > 0 ? `+${plan.weightDiffKg}` : plan.weightDiffKg} كجم
+                  {plan.recommendedWeeklyLossKg} كجم / أسبوع
                 </span>
               </div>
+              <div className="flex justify-between text-[#A3ADA6]">
+                <span>مكان التمرين المختار</span>
+                <span className="text-[#F5F6F2] font-semibold">
+                  {profile.workoutLocation === 'home' ? 'في البيت (بدون أدوات)' : 'في الجيم'}
+                </span>
+              </div>
+              {plan.waistToHeightRatio !== null && (
+                <div className="flex justify-between gap-2 text-[#A3ADA6]">
+                  <span>نسبة الخصر للطول</span>
+                  <span className="font-mono-num text-[#D4F542]">
+                    {plan.waistToHeightRatio} · {plan.waistRiskLabel}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
-          <p className="mt-5 text-[11px] text-[#7F8A82]">
-            بيانات جسمك مخفية من الواجهة الرئيسية حتى تظل الصفحة مخصصة للمتابعة اليومية فقط.
+          <p className="mt-4 border-r-2 border-[#D4F542]/70 bg-[#0D100F]/80 px-3 py-2 text-[11px] leading-relaxed text-[#B2BDB5]">
+            {plan.fatLossPhaseNote}
+            {plan.bodyFatSource === 'bmi' && ' (أضف مقاس الخصر والرقبة من «تعديل البيانات» لحساب أدق)'}
           </p>
         </div>
 

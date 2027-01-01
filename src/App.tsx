@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import { AccountSettingsModal } from './components/AccountSettingsModal';
+import { AiCoachView } from './components/AiCoachView';
 import { BodyOnboardingView } from './components/BodyOnboardingView';
 import { CreatineProtocolView } from './components/CreatineProtocolView';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -12,6 +13,7 @@ import { PricingPlansView } from './components/PricingPlansView';
 import { QuranRecitationsView } from './components/QuranRecitationsView';
 import { WorkoutSplitView } from './components/WorkoutSplitView';
 import {
+  buildHomeWorkoutSplit,
   buildWorkoutSplit,
   calculatePlan,
   DEFAULT_PROFILE,
@@ -36,7 +38,7 @@ import {
   type SubscriptionRequest,
 } from './data/plans';
 
-type ActiveTab = 'goal' | 'nutrition' | 'workout' | 'creatine' | 'quran' | 'plans';
+type ActiveTab = 'goal' | 'nutrition' | 'workout' | 'coach' | 'creatine' | 'quran' | 'plans';
 const ONBOARDING_KEY = 'azm_onboarding_done_v1';
 
 function readStored<T>(key: string, fallback: T): T {
@@ -64,9 +66,10 @@ function AzmApp() {
   const [onboardingDone, setOnboardingDone] = useState<boolean>(() =>
     readStored<boolean>(ONBOARDING_KEY, false)
   );
-  const [profile, setProfile] = useState<UserProfile>(() =>
-    readStored<UserProfile>(STORAGE_KEYS.profile, DEFAULT_PROFILE)
-  );
+  const [profile, setProfile] = useState<UserProfile>(() => ({
+    ...DEFAULT_PROFILE,
+    ...readStored<Partial<UserProfile>>(STORAGE_KEYS.profile, DEFAULT_PROFILE),
+  }));
   const [weightLog, setWeightLog] = useState<WeightEntry[]>(() =>
     readStored<WeightEntry[]>(STORAGE_KEYS.weightLog, SEED_WEIGHT_LOG)
   );
@@ -100,10 +103,13 @@ function AzmApp() {
 
   const plan = useMemo(() => calculatePlan(profile), [profile]);
   const todayWorkout = useMemo(() => {
-    const split = buildWorkoutSplit(profile.daysPerWeek, profile.goal);
+    const split =
+      profile.workoutLocation === 'home'
+        ? buildHomeWorkoutSplit(profile.daysPerWeek, profile.goal, profile.gender)
+        : buildWorkoutSplit(profile.daysPerWeek, profile.goal);
     const dayIdx = new Date().getDay() % split.length;
     return split[dayIdx];
-  }, [profile.daysPerWeek, profile.goal]);
+  }, [profile.workoutLocation, profile.daysPerWeek, profile.goal, profile.gender]);
   const goalLabel = GOAL_OPTIONS.find((g) => g.key === profile.goal)?.label ?? '';
 
   const handleChangeProfile = (patch: Partial<UserProfile>) => {
@@ -208,7 +214,8 @@ function AzmApp() {
   const navItems: Array<{ key: ActiveTab; label: string }> = [
     { key: 'goal', label: 'ملفي وهدفي' },
     { key: 'nutrition', label: 'النظام الغذائي' },
-    { key: 'workout', label: 'خطة التمرين' },
+    { key: 'workout', label: 'التمارين' },
+    { key: 'coach', label: 'المدرب AI' },
     { key: 'creatine', label: 'الكرياتين' },
     { key: 'quran', label: 'التلاوات' },
   ];
@@ -306,8 +313,10 @@ function AzmApp() {
 
         {tab === 'nutrition' && (
           <NutritionPlanView
+            profile={profile}
             plan={plan}
             habits={habits}
+            onChangeProfile={handleChangeProfile}
             onToggleMeal={handleToggleMeal}
           />
         )}
@@ -321,6 +330,9 @@ function AzmApp() {
             autoStartVip={autoStartVip}
             onClearAutoStartVip={() => setAutoStartVip(false)}
             onChangeDays={(days) => handleChangeProfile({ daysPerWeek: days })}
+            onChangeGoal={(goal) => handleChangeProfile({ goal })}
+            onChangeLocation={(workoutLocation) => handleChangeProfile({ workoutLocation })}
+            onChangeGender={(gender) => handleChangeProfile({ gender })}
             onToggleExercise={handleToggleExercise}
             onUpdateReminder={handleUpdateReminder}
             onCompleteSession={handleCompleteSession}
@@ -328,6 +340,8 @@ function AzmApp() {
             onGoToGoal={() => setSettingsOpen(true)}
           />
         )}
+
+        {tab === 'coach' && <AiCoachView profile={profile} plan={plan} />}
 
         {tab === 'creatine' && (
           <CreatineProtocolView

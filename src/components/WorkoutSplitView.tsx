@@ -5,7 +5,10 @@ import {
   CheckCircle2,
   Clock,
   Crown,
+  Dumbbell,
   Flame,
+  Home,
+  Maximize2,
   Pause,
   Play,
   RotateCcw,
@@ -13,18 +16,27 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {
+  buildForearmsDay,
+  buildHomeForearmsDay,
+  buildHomeWorkoutSplit,
+  buildTricepsDay,
   buildWorkoutSplit,
   COACH_PHRASES,
+  countDaySets,
   FITNESS_IMAGES,
-  FOREARMS_TRICEPS_DAY,
   GOAL_OPTIONS,
   GOAL_WORKOUT_PROFILES,
   type DailyHabits,
+  type ExerciseItem,
+  type Gender,
+  type GoalType,
   type GymReminderSettings,
   type UserProfile,
+  type WorkoutLocation,
   type WorkoutStats,
 } from '../data/fitness';
 import { formatClock, playCoachTone } from '../utils/coachAudio';
+import { ExerciseDiagramModal, ExerciseIllustration } from './ExerciseIllustration';
 import { VipWorkoutSession } from './VipWorkoutSession';
 
 interface WorkoutSplitViewProps {
@@ -35,6 +47,9 @@ interface WorkoutSplitViewProps {
   autoStartVip: boolean;
   onClearAutoStartVip: () => void;
   onChangeDays: (days: 3 | 4 | 5 | 6) => void;
+  onChangeGoal: (goal: GoalType) => void;
+  onChangeLocation: (location: WorkoutLocation) => void;
+  onChangeGender: (gender: Gender) => void;
   onToggleExercise: (key: string) => void;
   onUpdateReminder: (patch: Partial<GymReminderSettings>) => void;
   onCompleteSession: (durationMinutes: number) => void;
@@ -60,19 +75,37 @@ export function WorkoutSplitView({
   autoStartVip,
   onClearAutoStartVip,
   onChangeDays,
+  onChangeGoal,
+  onChangeLocation,
+  onChangeGender,
   onToggleExercise,
   onUpdateReminder,
   onCompleteSession,
   onTriggerArrivalTest,
   onGoToGoal,
 }: WorkoutSplitViewProps) {
+  const isHome = profile.workoutLocation === 'home';
+
+  const weeklySplit = useMemo(
+    () =>
+      isHome
+        ? buildHomeWorkoutSplit(profile.daysPerWeek, profile.goal, profile.gender)
+        : buildWorkoutSplit(profile.daysPerWeek, profile.goal),
+    [isHome, profile.daysPerWeek, profile.goal, profile.gender]
+  );
+  const forearmsDay = useMemo(
+    () => (isHome ? buildHomeForearmsDay(profile.goal) : buildForearmsDay(profile.goal)),
+    [isHome, profile.goal]
+  );
+  const tricepsDay = useMemo(() => buildTricepsDay(profile.goal), [profile.goal]);
   const days = useMemo(
-    () => [...buildWorkoutSplit(profile.daysPerWeek, profile.goal), FOREARMS_TRICEPS_DAY],
-    [profile.daysPerWeek, profile.goal]
+    () => (isHome ? [...weeklySplit, forearmsDay] : [...weeklySplit, forearmsDay, tricepsDay]),
+    [isHome, weeklySplit, forearmsDay, tricepsDay]
   );
 
   const [selectedDayIdx, setSelectedDayIdx] = useState(0);
   const [vipOpen, setVipOpen] = useState(false);
+  const [diagramEx, setDiagramEx] = useState<ExerciseItem | null>(null);
 
   // Quick inline rest timer for browsing mode
   const [quickTimerExId, setQuickTimerExId] = useState<string | null>(null);
@@ -86,17 +119,18 @@ export function WorkoutSplitView({
 
   const safeIdx = Math.min(selectedDayIdx, days.length - 1);
   const activeDay = days[safeIdx];
+  const activeTotalSets = countDaySets(activeDay);
   const goalMeta = GOAL_OPTIONS.find((g) => g.key === profile.goal) ?? GOAL_OPTIONS[0];
   const goalRule = GOAL_WORKOUT_PROFILES[profile.goal];
 
   useEffect(() => {
     if (autoStartVip) {
-      const splitCount = Math.max(1, days.length - 1);
+      const splitCount = Math.max(1, weeklySplit.length);
       setSelectedDayIdx(new Date().getDay() % splitCount);
       setVipOpen(true);
       onClearAutoStartVip();
     }
-  }, [autoStartVip, days.length, onClearAutoStartVip]);
+  }, [autoStartVip, weeklySplit.length, onClearAutoStartVip]);
 
   useEffect(() => {
     if (!quickRunning) return;
@@ -182,11 +216,83 @@ export function WorkoutSplitView({
               </button>
             </div>
             <h1 className="mt-2 text-3xl font-extrabold text-[#F5F6F2]">
-              تمارينك محددة تلقائيًا على هدفك
+              {isHome
+                ? `تمارين في البيت بدون أدوات (${profile.gender === 'female' ? 'بنات' : 'رجالة'})`
+                : 'تمارينك محددة تلقائيًا على هدفك'}
             </h1>
-            <p className="mt-2 text-sm leading-relaxed text-[#A3ADA6]">{goalRule.strategy}</p>
+            <p className="mt-2 text-sm leading-relaxed text-[#A3ADA6]">
+              {isHome
+                ? profile.gender === 'female'
+                  ? 'خطة منزلية مجانية 100% بدون جيم أو معدات — مخصصة لشد ونحت الجسم وخسارة الدهون بأمان.'
+                  : 'خطة منزلية مجانية 100% بوزن الجسم وفوطة فقط — لخسارة دهون البطن وتقوية العضلات بدون اشتراك جيم.'
+                : goalRule.strategy}
+            </p>
+
+            {/* Location & Gender Quick Switch */}
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-xl border border-[#2A352D] bg-[#0D100F] p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeLocation('gym');
+                    setSelectedDayIdx(0);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors ${
+                    !isHome
+                      ? 'bg-[#D4F542] text-[#0D100F]'
+                      : 'text-[#9EA8A1] hover:text-white'
+                  }`}
+                >
+                  <Dumbbell className="h-3.5 w-3.5" />
+                  في الجيم
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeLocation('home');
+                    setSelectedDayIdx(0);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors ${
+                    isHome
+                      ? 'bg-[#D4F542] text-[#0D100F]'
+                      : 'text-[#9EA8A1] hover:text-white'
+                  }`}
+                >
+                  <Home className="h-3.5 w-3.5" />
+                  في البيت (مجاني)
+                </button>
+              </div>
+
+              <div className="inline-flex rounded-xl border border-[#2A352D] bg-[#0D100F] p-1">
+                {(['male', 'female'] as Gender[]).map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => {
+                      onChangeGender(g);
+                      setSelectedDayIdx(0);
+                    }}
+                    className={`rounded-lg px-3 py-2 text-xs font-bold transition-colors ${
+                      profile.gender === g
+                        ? 'bg-[#1F2B1A] text-[#D4F542] border border-[#D4F542]/40'
+                        : 'text-[#9EA8A1] hover:text-white'
+                    }`}
+                  >
+                    {g === 'female' ? 'بنات' : 'رجالة'}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             <div className="mt-4 grid grid-cols-1 gap-2 text-xs text-[#CBD3CD] sm:grid-cols-2">
+              <div className="rounded-lg border border-[#232B26] bg-[#0D100F] px-3 py-2">
+                <span className="text-[#88938B]">الحجم والمجموعات: </span>
+                {goalRule.setsSummary}
+              </div>
+              <div className="rounded-lg border border-[#232B26] bg-[#0D100F] px-3 py-2">
+                <span className="text-[#88938B]">التكرارات والراحة: </span>
+                {goalRule.repsSummary}
+              </div>
               <div className="rounded-lg border border-[#232B26] bg-[#0D100F] px-3 py-2">
                 <span className="text-[#88938B]">الإيقاع: </span>
                 {goalRule.tempo}
@@ -199,6 +305,35 @@ export function WorkoutSplitView({
           </div>
 
           <div className="mt-6 space-y-4 border-t border-[#232B26] pt-5">
+            {/* Inline Goal Switcher for Instant Volume Recalculation */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs font-medium text-[#A3ADA6]">
+                هدف التمرين (يغيّر التمارين والمجموعات فورًا)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {GOAL_OPTIONS.map((g) => (
+                  <button
+                    key={g.key}
+                    type="button"
+                    onClick={() => onChangeGoal(g.key)}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+                      profile.goal === g.key
+                        ? 'border-[#D4F542] bg-[#D4F542] text-[#0D100F]'
+                        : 'border-[#232B26] bg-[#0D100F] text-[#9EA8A1] hover:text-white'
+                    }`}
+                  >
+                    {g.key === 'cut'
+                      ? 'تنشيف'
+                      : g.key === 'recomp'
+                        ? 'شد ونحت'
+                        : g.key === 'bulk'
+                          ? 'تضخيم'
+                          : 'لياقة وقوة'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-xs font-medium text-[#A3ADA6]">عدد أيام التمرين أسبوعيًا</span>
               <div className="inline-flex rounded-lg border border-[#232B26] bg-[#0D100F] p-1">
@@ -425,20 +560,28 @@ export function WorkoutSplitView({
 
       {/* Day Selector Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {days.map((day, idx) => (
-          <button
-            key={day.id}
-            type="button"
-            onClick={() => setSelectedDayIdx(idx)}
-            className={`rounded-lg border px-4 py-2.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
-              idx === safeIdx
-                ? 'border-[#D4F542] bg-[#1C2416] text-[#D4F542]'
-                : 'border-[#232B26] bg-[#151A17] text-[#A3ADA6] hover:border-[#3A473E] hover:text-white'
-            }`}
-          >
-            {day.title}
-          </button>
-        ))}
+        {days.map((day, idx) => {
+          const isForearms = day.id === 'forearms-solo' || day.id === 'forearms-home';
+          return (
+            <button
+              key={day.id}
+              type="button"
+              onClick={() => setSelectedDayIdx(idx)}
+              className={`rounded-lg border px-4 py-2.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                idx === safeIdx
+                  ? 'border-[#D4F542] bg-[#1C2416] text-[#D4F542]'
+                  : isForearms
+                    ? 'border-[#D4F542]/40 bg-[#151A17] text-[#E7F699] hover:border-[#D4F542]'
+                    : 'border-[#232B26] bg-[#151A17] text-[#A3ADA6] hover:border-[#3A473E] hover:text-white'
+              }`}
+            >
+              {day.title}
+              <span className="font-mono-num mr-2 text-[10px] opacity-80">
+                ({day.exercises.length} تمارين)
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Floating Inline Quick Timer Strip (when active) */}
@@ -491,6 +634,9 @@ export function WorkoutSplitView({
           <div>
             <h2 className="text-lg font-bold text-[#F5F6F2]">{activeDay.title}</h2>
             <p className="text-xs text-[#9EA8A1]">{activeDay.focus}</p>
+            <p className="font-mono-num mt-1.5 text-xs font-bold text-[#D4F542]">
+              {activeDay.exercises.length} تمارين · إجمالي {activeTotalSets} مجموعة ({goalMeta.label})
+            </p>
           </div>
           <div className="flex items-center gap-3">
             <span className="font-mono-num text-xs font-bold text-[#D4F542]">
@@ -520,11 +666,11 @@ export function WorkoutSplitView({
                     isDone ? 'bg-[#182015]' : 'hover:bg-[#1A211D]'
                   }`}
                 >
-                  <div className="flex items-start gap-3.5">
+                  <div className="grid min-w-0 grid-cols-[auto_1fr] items-start gap-x-3.5 gap-y-3 sm:flex sm:items-center sm:gap-3.5">
                     <button
                       type="button"
                       onClick={() => onToggleExercise(exKey)}
-                      className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                      className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors sm:mt-0 ${
                         isDone
                           ? 'border-[#D4F542] bg-[#D4F542] text-[#0D100F]'
                           : 'border-[#333F37] bg-[#0D100F] text-transparent hover:border-[#D4F542]'
@@ -533,7 +679,25 @@ export function WorkoutSplitView({
                     >
                       <Check className="h-4 w-4" />
                     </button>
-                    <div>
+
+                    <button
+                      type="button"
+                      onClick={() => setDiagramEx(ex)}
+                      className="group relative col-start-2 row-start-2 w-[156px] shrink-0 rounded-xl transition-transform hover:scale-[1.02] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D4F542] sm:w-auto"
+                      aria-label={`تكبير الرسم التوضيحي لتمرين ${ex.name}`}
+                      title="اضغط لتكبير الرسم التوضيحي"
+                    >
+                      <ExerciseIllustration
+                        exerciseId={ex.id}
+                        muscle={ex.muscle}
+                        className="aspect-[220/140] w-full transition-colors group-hover:border-[#D4F542]/70 sm:h-[68px] sm:w-[108px]"
+                      />
+                      <span className="pointer-events-none absolute bottom-1.5 left-1.5 inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#0D100F]/85 text-[#D4F542] opacity-80 transition-opacity group-hover:opacity-100">
+                        <Maximize2 className="h-3 w-3" />
+                      </span>
+                    </button>
+
+                    <div className="col-start-2 row-start-1 min-w-0">
                       <p
                         className={`text-sm font-bold sm:text-base ${
                           isDone ? 'text-[#9EA8A1] line-through' : 'text-[#F5F6F2]'
@@ -593,6 +757,14 @@ export function WorkoutSplitView({
           onMarkExerciseDone={onToggleExercise}
           onCompleteSession={onCompleteSession}
           onClose={() => setVipOpen(false)}
+        />
+      )}
+
+      {/* Enlarged Exercise Illustration Modal */}
+      {diagramEx && (
+        <ExerciseDiagramModal
+          exercise={diagramEx}
+          onClose={() => setDiagramEx(null)}
         />
       )}
     </div>

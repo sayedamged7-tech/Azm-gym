@@ -151,11 +151,13 @@ export async function loadOrCreateUserWorkspace(user: User): Promise<HydratedUse
       targetWeightKg: Number(data.targetWeightKg ?? DEFAULT_PROFILE.targetWeightKg),
       activity: data.activity ?? DEFAULT_PROFILE.activity,
       goal: data.goal ?? DEFAULT_PROFILE.goal,
+      workoutLocation: data.workoutLocation === 'home' ? 'home' : 'gym',
       daysPerWeek: ([3, 4, 5, 6].includes(data.daysPerWeek)
         ? data.daysPerWeek
         : DEFAULT_PROFILE.daysPerWeek) as 3 | 4 | 5 | 6,
       useCreatine: Boolean(data.useCreatine ?? DEFAULT_PROFILE.useCreatine),
       creatineMode: data.creatineMode === 'loading' ? 'loading' : 'maintenance',
+      hasMedicalCondition: Boolean(data.hasMedicalCondition ?? false),
     };
     onboardingComplete = Boolean(data.onboardingComplete);
     reminderSettings = sanitizeReminder(
